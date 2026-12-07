@@ -39,6 +39,13 @@ class Retargeter:
         self.arm = arm; self.pb = arm.pose.bones; self.vl = bpy.context.view_layer
         self.prev_basis: dict[str, Matrix] = {}
         self.prev_hinge: dict[str, Vector] = {}
+        # Roblox arm geometry from the rig's rest pose (shoulder joint sits 0.5 stud inside the arm block)
+        self.armgeo = {}
+        for side in ("L", "R"):
+            ua, la, hd = (arm.data.bones[f"FK_{n}.{side}"] for n in ("UpperArm", "LowerArm", "Hand"))
+            o1 = la.head_local - ua.head_local
+            self.armgeo[side] = {"lat": o1.x, "l1": abs(o1.z), "l2": (hd.head_local - la.head_local).length,
+                                 "half_w": abs(la.head_local.x)}
 
     def set_abs(self, name, R, loc=None):
         b = self.pb[name]
@@ -109,6 +116,56 @@ class Retargeter:
         self.prev_hinge[key] = (body.transposed() @ v).normalized()
         return v
 
+    def arm_ik(self, side, P, Rc, depth, n_human, ids):
+        """Place the rig's wrist where the dancer's wrist is *relative to her body*, rescaled to Roblox
+        proportions (wide shoulders, short arms), then solve the 2-bone arm. Hands that meet in front of
+        the chest also meet on the blocky rig, so the move reads like the video."""
+        sh, el, wr = ids
+        g = self.armgeo[side]
+        Ls, Rs = P[11], P[12]
+        Ch = (Ls + Rs) / 2
+        hw = max((Rs - Ls).length / 2, 1e-3)
+        arm_len = max((P[el] - P[sh]).length + (P[wr] - P[el]).length, 1e-3)
+        reach = g["l1"] + g["l2"]
+        s_arm = reach / arm_len
+        RcT = Rc.transposed()
+        S = self.pb[f"FK_UpperArm.{side}"].head.copy()
+        other = self.pb[f"FK_UpperArm.{'R' if side == 'L' else 'L'}"].head
+        Cr = (S + other) / 2
+
+        def to_rig(pt):
+            v = RcT @ (pt - Ch)
+            x = v.x
+            ax = abs(x)
+            xr = x * g["half_w"] / hw if ax <= hw else (g["half_w"] + (ax - hw) * s_arm) * (1 if x > 0 else -1)
+            loc = Vector((xr, v.y * depth * s_arm, v.z * s_arm))
+            # keep hands in front of the torso block, not inside it (smooth, no popping)
+            wx = min(1.0, max(0.0, (g["half_w"] - 0.2 - abs(loc.x)) / 0.5))
+            wz = min(1.0, max(0.0, (loc.z + 1.8) / 0.4, 0.0)) * min(1.0, max(0.0, (0.5 - loc.z) / 0.4))
+            w = wx * wz
+            if w > 0:
+                m = 0.6 * w
+                loc.y = max(loc.y, m)
+            return Cr + Rc @ loc
+
+        T = to_rig(P[wr])
+        n = n_human.normalized()            # bend side comes from the clip-wide hinge plan: never flips
+        l1, l2 = g["l1"], g["l2"]
+        Sp = S + n * g["lat"]               # the arm block hangs 0.5 stud outside the shoulder joint
+        d_vec = T - Sp
+        d = min(max(d_vec.length, abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
+        dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
+        a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+        h = max(l1 * l1 - a * a, 0.0) ** 0.5
+        pole = dirT.cross(n)
+        if pole.length < 1e-4:
+            pole = Rc.col[1].to_3d()
+        pole.normalize()
+        E = Sp + dirT * a + pole * h
+        W_ = Sp + dirT * d
+        y1 = (E - Sp).normalized(); y2 = (W_ - E).normalized()
+        return y1, y2, n
+
     def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
         signs = signs or {}
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
@@ -133,8 +190,10 @@ class Retargeter:
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
             n_arm = self.hinge_axis("arm" + side, up_a, lo_a, chest_x, Rc, signs.get("arm" + side, 1.0))            # elbows flex forward -> +X at rest
-            self.aim(f"FK_UpperArm.{side}", up_a, n_arm, X)
-            self.aim(f"FK_LowerArm.{side}", lo_a, n_arm, X)
+            y1, y2, n_arm = self.arm_ik(side, P, Rc, depth, n_arm, (sh, el, wr))
+            self.aim(f"FK_UpperArm.{side}", y1, n_arm, X)
+            self.aim(f"FK_LowerArm.{side}", y2, n_arm, X)
+            lo_a = y2
             hand = lo_a  # Roblox hands are small blocks: keep the wrist straight (finger landmarks are too noisy)
             self.aim(f"FK_Hand.{side}", hand, n_arm, X)
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])

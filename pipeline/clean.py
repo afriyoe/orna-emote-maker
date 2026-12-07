@@ -51,6 +51,41 @@ def to_blender(world: np.ndarray) -> np.ndarray:
     return np.stack([-world[..., 0], -world[..., 2], -world[..., 1]], axis=-1)
 
 
+LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
+
+
+def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: float = 0.6) -> None:
+    """Make arms/legs match the video silhouette: the front-view (x, z) direction of every limb bone
+    comes from the 2D image landmarks, the bone keeps its length, and only the remaining length goes
+    into depth (its sign from MediaPipe's 3D guess, damped by depth_keep)."""
+    n = len(W)
+    px = np.stack([I[..., 0] * Wd, I[..., 1] * Hd], axis=-1)            # pixels
+    def L3(a, b): return np.linalg.norm(W[:, a] - W[:, b], axis=-1)
+    def L2(a, b): return np.linalg.norm(px[:, a] - px[:, b], axis=-1)
+    # metres per pixel: torso + shoulder span (least foreshortened parts), rolling median
+    r = (L3(11, 23) + L3(12, 24) + L3(11, 12)) / np.maximum(L2(11, 23) + L2(12, 24) + L2(11, 12), 1.0)
+    k = 15
+    rp = np.pad(r, k, mode="edge")
+    m_per_px = np.array([np.median(rp[i:i + 2 * k + 1]) for i in range(n)])
+    for a, b in LIMB_CHAINS:
+        L = np.median(L3(a, b))                                          # constant bone length
+        d2 = px[:, b] - px[:, a]
+        planar = np.stack([-d2[:, 0], -d2[:, 1]], axis=-1) * m_per_px[:, None]   # blender (x, z)
+        pl = np.linalg.norm(planar, axis=-1)
+        over = pl > L
+        planar[over] *= (L / pl[over])[:, None]
+        pl = np.minimum(pl, L)
+        dep = np.sqrt(np.maximum(L * L - pl * pl, 0.0)) * depth_keep
+        sign = np.sign(W[:, b, 1] - W[:, a, 1]); sign[sign == 0] = 1
+        vec = np.stack([planar[:, 0], sign * dep, planar[:, 1]], axis=-1)
+        vec *= (L / np.maximum(np.linalg.norm(vec, axis=-1), 1e-9))[:, None]
+        delta = W[:, a] + vec - W[:, b]
+        # move the bone end and everything below it (wrist/hand, ankle/foot)
+        below = {13: [13, 15, 17, 19, 21], 15: [15, 17, 19, 21], 14: [14, 16, 18, 20, 22], 16: [16, 18, 20, 22],
+                 25: [25, 27, 29, 31], 27: [27, 29, 31], 26: [26, 28, 30, 32], 28: [28, 30, 32]}[b]
+        W[:, below] += delta[:, None, :]
+
+
 def fix_flips(W: np.ndarray, I: np.ndarray) -> int:
     flips = 0
     for i in range(1, len(W)):
@@ -215,6 +250,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     W = to_blender(fill_gaps(d["world"], valid))
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
+    anchor_limbs(W, I, Wd, Hd)
     depthf = np.full(len(W), st.kedalaman)
     turns = repair_turns(W, depthf, st.kedalaman)
 

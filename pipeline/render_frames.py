@@ -21,7 +21,7 @@ def setup_scene(width: int, height: int, angle: float = 0.0, transparent: bool =
     # camera: front view, character fills ~60% of the frame height
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     sc.collection.objects.link(cam)
-    dist, cz = (14.5, 2.65) if tight else (15.0, 3.0)
+    dist, cz = (14.5, 2.65) if tight else (21.0, 3.3)
     a = math.radians(angle)                      # 0 = front, 180 = back, around the character
     cam.location = (dist * math.sin(a), dist * math.cos(a), cz)
     cam.rotation_euler = (math.radians(90), 0, math.radians(180) - a)
