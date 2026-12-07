@@ -48,8 +48,15 @@ jobs:
           VSPHONE_PAD: ${{ vars.VSPHONE_PAD || 'ACP2509195G8R5GA' }}
         run: python3 scripts/vsphone_probe.py
 
+      - name: TES daftar emote (sementara)
+        if: ${{ inputs.job_id == 'emotes-test' }}
+        env:
+          EMOTE_GROUP_ID: "1"
+          EMOTE_CREATOR_TYPE: "1"
+        run: python3 scripts/fetch_emotes.py && python3 -c "import json;d=json.load(open('video/emotes.json'));print(len(d['items']));print(json.dumps(d['items'][:3],indent=1))" && python3 scripts/fetch_emotes.py
+
       - name: Rekam antrian di HP cloud
-        if: ${{ inputs.job_id != 'probe' }}
+        if: ${{ inputs.job_id != 'probe' && inputs.job_id != 'emotes-test' }}
         timeout-minutes: 110
         env:
           GH_TOKEN: ${{ github.token }}
