@@ -68,6 +68,43 @@ class Retargeter:
         nm = (q.to_matrix() @ M.to_3x3().normalized()).to_4x4(); nm.translation = M.translation
         b.matrix = nm; self.vl.update()
 
+    def aim(self, name, ydir: Vector, hinge: Vector, hinge_rest: Vector):
+        """Point the bone along ydir with a fixed roll: the bone's rest hinge axis follows `hinge`.
+        Elbows/knees bend in one plane, so the limb never twists (texture faces stay put)."""
+        if ydir.length < 1e-6:
+            return
+        b = self.pb[name]
+        Mr = b.bone.matrix_local.to_3x3().normalized()
+        y = ydir.normalized()
+        n = hinge - y * hinge.dot(y)
+        if n.length < 1e-6:
+            n = hinge_rest - y * hinge_rest.dot(y)
+            if n.length < 1e-6:
+                return
+        n.normalize()
+        yl = Vector((0, 1, 0))
+        hl = Mr.transposed() @ hinge_rest
+        hl = (hl - yl * hl.dot(yl)).normalized()
+        Fl = Matrix((hl, yl, hl.cross(yl))).transposed()
+        Fw = Matrix((n, y, n.cross(y))).transposed()
+        M = (Fw @ Fl.transposed()).to_4x4()
+        M.translation = b.matrix.translation
+        b.matrix = M; self.vl.update()
+
+    @staticmethod
+    def hinge_axis(upper: Vector, lower: Vector, default: Vector) -> Vector:
+        """Normal of the bend plane, forced to the anatomical side; blends to `default` when straight."""
+        nb = upper.cross(lower)
+        denom = max(upper.length * lower.length, 1e-9)
+        w = min(1.0, nb.length / denom / 0.35)          # sin(bend angle) -> weight
+        if nb.length < 1e-9:
+            return default.normalized()
+        nb = nb.normalized()
+        if nb.dot(default) < 0:
+            nb = -nb
+        v = nb * w + default.normalized() * (1 - w)
+        return v.normalized() if v.length > 1e-9 else default.normalized()
+
     def pose_frame(self, P, rootx: float, depth: float):
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
         Lh, Rh, Ls, Rs = P[23], P[24], P[11], P[12]
@@ -85,14 +122,26 @@ class Retargeter:
         self.set_abs("LowTorso", Rp)
         self.set_abs("UpTorso", Rc)
         self.set_abs("HEAD", Rhd)
+        X = Vector((1, 0, 0))
+        chest_x, pelvis_x = Rc.col[0].to_3d(), Rp.col[0].to_3d()
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
-            self.swing(f"FK_UpperArm.{side}", D(P[el] - P[sh]))
-            self.swing(f"FK_LowerArm.{side}", D(P[wr] - P[el]))
-            self.swing(f"FK_Hand.{side}", (P[ix] - P[wr]).normalized() + 2 * (P[wr] - P[el]).normalized())
-            self.swing(f"FK_UpperLeg.{side}", D(P[kn] - P[hp]))
-            self.swing(f"FK_LowerLeg.{side}", D(P[an] - P[kn]))
-            self.foot(f"FK_Foot.{side}", P[to] - P[he])
+            up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
+            n_arm = self.hinge_axis(up_a, lo_a, chest_x)            # elbows flex forward -> +X at rest
+            self.aim(f"FK_UpperArm.{side}", up_a, n_arm, X)
+            self.aim(f"FK_LowerArm.{side}", lo_a, n_arm, X)
+            hand = 0.4 * (P[ix] - P[wr]).normalized() + (P[wr] - P[el]).normalized()  # wrist mostly follows forearm
+            self.aim(f"FK_Hand.{side}", hand, n_arm, X)
+            up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
+            n_leg = self.hinge_axis(up_l, lo_l, -pelvis_x)          # knees flex backward -> -X at rest
+            self.aim(f"FK_UpperLeg.{side}", up_l, n_leg, -X)
+            self.aim(f"FK_LowerLeg.{side}", lo_l, n_leg, -X)
+            fwd = P[to] - P[he]
+            fwd = Vector((fwd.x, fwd.y, 0)) if Vector((fwd.x, fwd.y, 0)).length > 1e-6 else Rp.col[1].to_3d()
+            n_foot = lo_l.normalized().cross(fwd.normalized())       # = +X at rest
+            if n_foot.length < 1e-6:
+                n_foot = -n_leg
+            self.aim(f"FK_Foot.{side}", lo_l, n_foot, X)
         low = min(self.pb["FK_Foot.L"].tail.z, self.pb["FK_Foot.R"].tail.z)
         self.set_abs("TORSO", Rp, base + Vector((0, 0, REST_FOOT_Z - low)))
         for b in FK:

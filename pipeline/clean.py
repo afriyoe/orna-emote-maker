@@ -72,25 +72,48 @@ def rotz(P, a):
     return P @ R.T
 
 
-def unwrap_yaw(W: np.ndarray, tol_deg: float = 50.0):
-    """Continuous body yaw. Frames whose reading disagrees with the predicted turn are
-    marked unreliable (the tracker loses fast turns/spins and can mirror the body)."""
+def unwrap_yaw(W: np.ndarray, step_tol_deg: float = 35.0):
+    """Continuous body yaw that never invents extra turns.
+
+    Small frame-to-frame steps are trusted. Each run of untrusted frames (fast spin, mirrored
+    reading) is bridged with the smallest rotation that agrees with the turning direction seen
+    in the trusted frames around it, so a gap can add at most one turn.
+    Returns (U, good) where good marks frames read reliably.
+    """
+    n = len(W)
     raw = yaw_of(W)
     hipw = np.linalg.norm((W[:, 24] - W[:, 23])[:, :2], axis=1)
-    tol = np.radians(tol_deg)
-    n = len(W)
-    U = np.full(n, np.nan); good = np.zeros(n, bool)
-    U[0] = raw[0]; good[0] = True
-    last = 0
-    for i in range(1, n):
-        gi = np.flatnonzero(good[:i])[-5:]
-        vel = np.median(np.diff(U[gi])) / max(1, np.median(np.diff(gi))) if len(gi) >= 3 else 0.0
-        vel = float(np.clip(vel, -np.radians(30), np.radians(30)))
-        pred = U[last] + vel * (i - last)
-        d = wrap(raw[i] - pred)
-        gap = i - last
-        if (abs(d) < tol or gap > 20) and hipw[i] > 0.05:
-            U[i] = pred + d; good[i] = True; last = i
+    ok_frame = hipw > 0.05
+    steps = np.zeros(n)
+    steps[1:] = wrap(np.diff(raw))
+    trusted = np.zeros(n, bool)
+    trusted[1:] = (np.abs(steps[1:]) < np.radians(step_tol_deg)) & ok_frame[1:] & ok_frame[:-1]
+    good = ok_frame.copy()
+    i = 1
+    while i < n:
+        if trusted[i]:
+            i += 1
+            continue
+        j = i
+        while j < n and not trusted[j]:
+            j += 1
+        a, b = i - 1, min(j, n - 1)          # trusted anchor frames around the gap
+        while b < n - 1 and not ok_frame[b]:
+            b += 1
+        base = wrap(raw[b] - raw[a])
+        span = b - a
+        # expected rotation over the gap = average trusted turning speed around it
+        lo, hi = max(1, a - 8), min(n, b + 9)
+        tr = trusted[lo:hi]
+        rate = steps[lo:hi][tr].mean() if tr.any() else 0.0
+        expected = rate * span
+        cands = [base + k * 2 * np.pi for k in (-1, 0, 1)]
+        cands = [c for c in cands if abs(c) / max(span, 1) <= np.radians(40)] or [base]
+        total = min(cands, key=lambda c: abs(c - expected))
+        steps[a + 1:b + 1] = total / span if span else 0.0
+        good[a + 1:b] = False
+        i = b + 1
+    U = raw[0] + np.cumsum(np.concatenate([[0.0], steps[1:]]))
     return U, good
 
 
