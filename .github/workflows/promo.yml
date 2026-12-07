@@ -16,7 +16,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: orna-emote-${{ github.ref }}     # same group as emote workflow: never write the repo at the same time
+  group: orna-promo-${{ github.ref }}     # own queue: a waiting promo must never cancel a waiting emote (pushes retry with rebase)
   cancel-in-progress: false
 
 jobs:

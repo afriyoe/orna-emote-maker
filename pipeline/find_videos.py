@@ -68,6 +68,12 @@ def main() -> int:
             vids = [v for v in all_videos() if not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists()]
     else:
         vids = changed_in_push(os.environ.get("BEFORE_SHA", ""), os.environ.get("AFTER_SHA", "HEAD"))
+    # Queue: GitHub keeps only ONE waiting run per concurrency group and cancels older waiting runs.
+    # So every run also picks up videos that still have no emote (from a cancelled waiting run).
+    if not (event == "workflow_dispatch" and os.environ.get("INPUT_ULANG_SEMUA", "false") == "true"):
+        for v in all_videos():
+            if v not in vids and not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists():
+                vids.append(v)
     work = ROOT / ".work"; work.mkdir(exist_ok=True)
     (work / "videos.txt").write_text("\n".join(str(v) for v in vids), encoding="utf-8")
     names = " ".join(slugify(v.stem) for v in vids)
