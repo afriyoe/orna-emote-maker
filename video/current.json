@@ -1,7 +1,7 @@
 {
-  "id": "20261207210143",
-  "status": "done",
-  "created": "2026-12-07T21:01:43.511Z",
+  "id": "20261208000001",
+  "status": "running",
+  "created": "2026-12-08T05:13:35Z",
   "duration": 15,
   "change": true,
   "brand": true,
@@ -19,7 +19,6 @@
       "account": "headless_m"
     }
   ],
-  "started": "2026-12-07T22:18:00Z",
-  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47931999497",
-  "finished": "2026-12-07T22:20:32Z"
+  "started": "2026-12-07T22:20:35Z",
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47931999497"
 }
