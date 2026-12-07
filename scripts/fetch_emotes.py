@@ -11,17 +11,17 @@ GROUP_ID = os.environ.get("EMOTE_GROUP_ID", "595972265")        # komunitas ORNA
 CREATOR_TYPE = os.environ.get("EMOTE_CREATOR_TYPE", "2")         # 2 = komunitas/grup, 1 = user
 
 
-# (host, jumlah coba). Roblox sering membatasi IP server GitHub (429) -> cepat pindah ke cermin publik roproxy
-HOSTS = [("catalog.roblox.com", 1), ("catalog.roproxy.com", 4)]
+# Roblox sering membatasi IP server GitHub (429) -> setelah 1 kali gagal pindah ke cermin publik roproxy.com
 MAX_PAGES = int(os.environ.get("EMOTE_MAX_PAGES") or 20)
 
 
 def get(url, tries=4):
     """GET JSON. Kena batas (429) -> tunggu sesuai Retry-After, lalu coba host cermin."""
     last = None
-    hosts = HOSTS if "catalog.roblox.com" in url else [(None, tries)]
+    dom = url.split("/")[2]
+    hosts = [(dom, 1), (dom.replace("roblox.com", "roproxy.com"), tries)] if dom.endswith("roblox.com") else [(dom, tries)]
     for host, n in hosts:
-        u = url.replace("catalog.roblox.com", host) if host else url
+        u = url.replace(dom, host, 1)
         for i in range(n):
             try:
                 req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (orna-emote-bot)", "Accept": "application/json"})
@@ -30,7 +30,7 @@ def get(url, tries=4):
             except urllib.error.HTTPError as e:
                 last = e
                 wait = int(e.headers.get("Retry-After") or 0) or 10 * (i + 1)
-                print(f"{host or u.split('/')[2]}: HTTP {e.code}", flush=True)
+                print(f"{host}: HTTP {e.code}", flush=True)
                 if e.code not in (429, 500, 502, 503, 504) or i == n - 1:
                     break
                 time.sleep(min(wait, 30))
