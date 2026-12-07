@@ -84,12 +84,27 @@ def vs_post(path, body):
 
 def vsphone_adb_target():
     """Nyalakan ADB di HP VSPhone, buka SSH tunnel, kembalikan alamat adb lokal."""
-    data = vs_post("/vsphone/api/padApi/adb", {"padCode": VS_PAD, "enable": True})
-    if isinstance(data, list):
-        data = data[0] if data else {}
-    cmd, key = data.get("command", ""), data.get("key", "")
-    if not cmd or not key:
-        raise RuntimeError("VSPhone belum memberi info ADB (HP mati / belum aktif?)")
+    # 1) nyalakan ADB di HP (wajib, kalau tidak info ADB tidak lengkap)
+    try:
+        r = vs_post("/vsphone/api/padApi/openOnlineAdb", {"padCodes": [VS_PAD], "openStatus": 1})
+        print("Nyalakan ADB:", r, flush=True)
+    except Exception as e:
+        print("openOnlineAdb gagal (lanjut):", e, flush=True)
+    # 2) ambil info koneksi; ulangi sampai lengkap (ada adb-proxy / user panjang)
+    data, cmd, key = {}, "", ""
+    for attempt in range(10):
+        time.sleep(4 if attempt else 6)
+        data = vs_post("/vsphone/api/padApi/adb", {"padCode": VS_PAD, "enable": True})
+        if isinstance(data, list):
+            data = data[0] if data else {}
+        cmd, key = data.get("command", "") or "", data.get("key", "") or ""
+        lspec = re.search(r"-L\s+\S+", cmd)
+        complete = bool(cmd and key and lspec and not re.search(r":localhost:1(\s|$)", cmd + " "))
+        print(f"Info ADB (percobaan {attempt + 1}): {'lengkap' if complete else 'belum lengkap'} -> {cmd}", flush=True)
+        if complete:
+            break
+    else:
+        raise RuntimeError("VSPhone belum memberi info ADB lengkap. Pastikan HP menyala & tidak kedaluwarsa.")
     adb_hint = data.get("adb", "") or ""
     print("Info ADB VSPhone -> command:", cmd, "| adb:", adb_hint, "| berlaku s/d:", data.get("expireTime"), flush=True)
     # jalankan perintah SSH persis seperti yang diberikan VSPhone (password = key)
