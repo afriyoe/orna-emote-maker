@@ -20,8 +20,8 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.832 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.8 | sekecil mungkin (< 1.0) | ⚠️ |
+| Gerak tercepat (stud/frame) | 0.822 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.801 | sekecil mungkin (< 1.0) | ⚠️ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 
 ## File
@@ -38,4 +38,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-07 23:18 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-07 23:58 WIB · Blender 5.2.1 LTS_
