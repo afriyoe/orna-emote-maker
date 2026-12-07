@@ -60,5 +60,13 @@
       "seconds": 9.467
     },
     "blender": "5.2.1 LTS"
+  },
+  "promo": {
+    "file": "promo_tiktok.mp4",
+    "cover": "promo_cover.jpg",
+    "created": "2026-12-08 00:44 WIB",
+    "produk": 3,
+    "audio": true,
+    "judul": "ORNA Spin Dance"
   }
 }
