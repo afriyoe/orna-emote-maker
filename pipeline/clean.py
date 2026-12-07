@@ -250,6 +250,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
                     "frames": c1 - c0 + 1, "mode": mode},
         "video_seconds": round(len(W) / FPS, 2),
         "tracked_ratio": round(float(valid.mean()), 3),
+        "orang_di_video": int(d["people"]) if "people" in d else None,
         "lr_swaps_fixed": flips,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],
     }

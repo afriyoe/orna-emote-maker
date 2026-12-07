@@ -87,6 +87,32 @@ def pick_initial(video: Path, model: Path, rule: str, scan_frames: int = 45):
     return best
 
 
+def count_people(video: Path, model: Path, samples: int = 16) -> int:
+    """How many people dance in the video: the most persons seen together in evenly spaced frames
+    (a person must be seen in at least 2 sampled frames to count, so one false detection is ignored)."""
+    cap = cv2.VideoCapture(str(video))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    det = _landmarker(model, vision.RunningMode.IMAGE, 6)
+    counts = []
+    try:
+        for k in range(samples):
+            cap.set(cv2.CAP_PROP_POS_FRAMES, int((k + 0.5) * n / samples))
+            ok, img = cap.read()
+            if not ok:
+                continue
+            res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
+                                      data=np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))))
+            big = [l for l in res.pose_landmarks if (_bbox(l)[3] - _bbox(l)[1]) > 0.25]  # ignore tiny background people
+            counts.append(len(big))
+    finally:
+        det.close()
+        cap.release()
+    if not counts:
+        return 1
+    counts.sort(reverse=True)
+    return max(1, counts[1] if len(counts) > 1 else counts[0])
+
+
 def track(video: Path, model: Path, rule: str, out: Path) -> dict:
     cap = cv2.VideoCapture(str(video))
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -132,10 +158,11 @@ def track(video: Path, model: Path, rule: str, out: Path) -> dict:
         raise RuntimeError("Video kosong atau tidak bisa dibaca.")
     if valid.mean() < 0.5:
         raise RuntimeError(f"Orang hanya terlacak di {valid.mean():.0%} frame. Coba video yang badannya terlihat jelas.")
+    people = count_people(video, model)
     np.savez_compressed(out, world=np.array(world), img=np.array(imgl), valid=valid,
-                        fps=FPS, width=W, height=H)
+                        fps=FPS, width=W, height=H, people=people)
     return {"frames": int(len(valid)), "tracked_ratio": float(valid.mean()), "width": W, "height": H,
-            "frames_est": n_est}
+            "frames_est": n_est, "people": people}
 
 
 def main(argv=None):

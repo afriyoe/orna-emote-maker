@@ -185,11 +185,15 @@ def build_static(brand: dict, promo: dict, logo: Path | None, products: list[Pat
 
 
 # ---------------------------------------------------------------- render dancers
-DANCERS = [  # angle, x-centre (on the 576 grid), draw order
-    {"angle": 155, "cx": 288, "z": 0},
-    {"angle": 0, "cx": 190, "z": 1},
-    {"angle": 0, "cx": 395, "z": 2},
-]
+# dancer layouts by count: camera angle (0 = front), x-centre on the 576 grid, draw order (z)
+LAYOUTS = {
+    1: [{"angle": 0, "cx": 288, "z": 0}],
+    2: [{"angle": 0, "cx": 200, "z": 0}, {"angle": 0, "cx": 376, "z": 1}],
+    3: [{"angle": 155, "cx": 288, "z": 0}, {"angle": 0, "cx": 190, "z": 1}, {"angle": 0, "cx": 395, "z": 2}],
+    4: [{"angle": 155, "cx": 236, "z": 0}, {"angle": 155, "cx": 340, "z": 1},
+        {"angle": 0, "cx": 132, "z": 2}, {"angle": 0, "cx": 444, "z": 3}],
+}
+MAX_DANCERS = max(LAYOUTS)
 DANCER_W, DANCER_H = px(250), px(330)
 
 
@@ -202,22 +206,23 @@ def render_view(blend: Path, angle: float, outdir: Path):
         raise PromoError("Render karakter gagal: " + (r.stderr or r.stdout)[-300:])
 
 
-def compose(static: Path, video: Path, seg: dict, views: dict[float, Path], out: Path, audio: bool, loops: int):
+def compose(static: Path, video: Path, seg: dict, views: dict[float, Path], out: Path, audio: bool, loops: int,
+            dancers: list[dict]):
     n = int(seg["frames"]); dur = n / FPS
     vx, vy, vw, vh = VIDEO_BOX
     total = dur * loops
     inputs = ["-loop", "1", "-framerate", str(FPS), "-i", str(static),
               "-stream_loop", str(loops - 1), "-ss", f"{seg['start_s']:.3f}", "-t", f"{dur:.3f}", "-i", str(video)]
-    order = sorted(range(len(DANCERS)), key=lambda i: DANCERS[i]["z"])
+    order = sorted(range(len(dancers)), key=lambda i: dancers[i]["z"])
     for i in order:
         inputs += ["-stream_loop", str(loops - 1), "-framerate", str(FPS), "-start_number", "1",
-                   "-i", str(views[DANCERS[i]["angle"]] / "r_%04d.png")]
+                   "-i", str(views[dancers[i]["angle"]] / "r_%04d.png")]
     f = [f"[1:v]fps={FPS},scale={vw}:{vh}:force_original_aspect_ratio=increase,crop={vw}:{vh},setsar=1[vid]",
          f"[0:v][vid]overlay={vx}:{vy}:shortest=0[b0]"]
     last = "b0"
     dy = DANCER_BOX[1] + (DANCER_BOX[3] - DANCER_H) // 2
     for k, i in enumerate(order):
-        x = px(DANCERS[i]["cx"]) - DANCER_W // 2
+        x = px(dancers[i]["cx"]) - DANCER_W // 2
         f.append(f"[{2 + k}:v]format=rgba[d{k}]")
         f.append(f"[{last}][d{k}]overlay={x}:{dy}:eof_action=repeat[b{k + 1}]")
         last = f"b{k + 1}"
@@ -230,6 +235,18 @@ def compose(static: Path, video: Path, seg: dict, views: dict[float, Path], out:
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
     if r.returncode != 0 or not out.exists():
         raise PromoError("Gagal menyusun video promo: " + r.stderr[-400:])
+
+
+def count_people_safe(video: Path) -> int | None:
+    model = ROOT / ".cache" / "pose_landmarker_heavy.task"
+    if not model.exists():
+        return None
+    try:
+        from track import count_people
+        return count_people(video, model)
+    except Exception as e:  # counting is best-effort
+        print("Gagal menghitung orang di video:", e)
+        return None
 
 
 def make_promo(name: str, work: Path) -> dict:
@@ -251,23 +268,36 @@ def make_promo(name: str, work: Path) -> dict:
     logo = find_image(ROOT / "brand", "logo")
     products = sorted(p for p in pdir.glob("*") if p.suffix.lower() in IMG_EXTS) if pdir.exists() else []
     audio = str(promo.get("audio", True)).lower() not in ("false", "0", "tidak", "no")
+    people = meta.get("orang_di_video")
+    if not people:  # emotes made before people counting existed
+        people = count_people_safe(video)
+        if people:
+            meta["orang_di_video"] = people
+    max_n = max(1, min(MAX_DANCERS, int(people or 1)))
+    try:
+        wanted = int(promo.get("jumlah_karakter", 1) or 1)
+    except (TypeError, ValueError):
+        wanted = 1
+    n_dancers = max(1, min(wanted, max_n))
+    dancers = LAYOUTS[n_dancers]
     loops = max(1, min(3, int(promo.get("ulang", 1) or 1)))
     work.mkdir(parents=True, exist_ok=True)
     static = work / "static.png"
     build_static(brand, promo, logo, products, static)
     views = {}
-    for ang in sorted({d["angle"] for d in DANCERS}):
+    for ang in sorted({d["angle"] for d in dancers}):
         views[ang] = work / f"view_{int(ang)}"
         if views[ang].exists():
             shutil.rmtree(views[ang])
         render_view(blend, ang, views[ang])
     out = outdir / "promo_tiktok.mp4"
-    compose(static, video, meta["segment"], views, out, audio, loops)
+    compose(static, video, meta["segment"], views, out, audio, loops, dancers)
     thumb = outdir / "promo_cover.jpg"
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "1.5", "-i", str(out), "-frames:v", "1", "-q:v", "3", str(thumb)])
     meta["promo"] = {"file": out.name, "cover": thumb.name if thumb.exists() else None,
                      "created": dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB"),
-                     "produk": len(products), "audio": audio, "judul": promo.get("judul")}
+                     "produk": len(products), "audio": audio, "judul": promo.get("judul"),
+                     "karakter": n_dancers, "karakter_maks": max_n}
     write_json(meta_p, meta)
     return meta["promo"]
 
