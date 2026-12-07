@@ -1,0 +1,22 @@
+{
+  "id": "20261207213312",
+  "status": "pending",
+  "created": "2026-12-07T21:33:12.636Z",
+  "duration": 15,
+  "change": true,
+  "brand": true,
+  "brandPct": 60,
+  "products": true,
+  "productPct": 100,
+  "dancers": [
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 1,
+      "gender": "any",
+      "account": "headless_m"
+    }
+  ]
+}
