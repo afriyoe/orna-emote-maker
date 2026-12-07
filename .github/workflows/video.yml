@@ -29,8 +29,10 @@ jobs:
       - name: Siapkan adb & sshpass
         timeout-minutes: 6
         run: |
-          # adb sudah ada di runner (Android SDK); hindari apt update yang lambat
-          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          # adb versi stabil (r33) — adb terbaru sering "device offline" lewat tunnel/proxy HP cloud
+          curl -sSL -o /tmp/pt.zip https://dl.google.com/android/repository/platform-tools_r33.0.3-linux.zip \
+            && unzip -q /tmp/pt.zip -d "$HOME" && echo "$HOME/platform-tools" >> "$GITHUB_PATH" \
+            || echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           sudo rm -f /var/lib/man-db/auto-update
           if ! command -v sshpass >/dev/null; then
             sudo apt-get install -y -qq --no-install-recommends sshpass || \
