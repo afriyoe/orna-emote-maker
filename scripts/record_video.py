@@ -265,6 +265,8 @@ def record_via_api(job, duration, raw_path):
 def set_status(status, extra=None):
     job = json.loads(JOB_FILE.read_text())
     job["status"] = status
+    if status == "done":
+        job.pop("error", None)
     job.update(extra or {})
     text = json.dumps(job, indent=2)
     JOB_FILE.write_text(text)
