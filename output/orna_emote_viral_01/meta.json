@@ -1,0 +1,64 @@
+{
+  "name": "orna_emote_viral_01",
+  "video": "input/orna_emote_viral_01.mp4",
+  "created": "2026-12-07 23:18 WIB",
+  "status": "ok",
+  "settings": {
+    "orang": "tengah",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.3,
+    "kedalaman": 0.55
+  },
+  "segment": {
+    "start_s": 4.6,
+    "end_s": 14.1,
+    "frames": 285,
+    "mode": "otomatis (bagian paling aktif)"
+  },
+  "video_seconds": 14.33,
+  "tracked_ratio": 0.853,
+  "lr_swaps_fixed": 0,
+  "turns_repaired": [
+    {
+      "start_s": 6.13,
+      "end_s": 7.17,
+      "turn_deg": -348,
+      "spin": true
+    }
+  ],
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.47,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.832,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 3
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.8,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": true
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      }
+    },
+    "bake": {
+      "keyframes": 285,
+      "seconds": 9.467
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
