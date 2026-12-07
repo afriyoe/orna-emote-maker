@@ -53,6 +53,7 @@ jobs:
         env:
           EMOTE_GROUP_ID: "1"
           EMOTE_CREATOR_TYPE: "1"
+          EMOTE_MAX_PAGES: "2"
         run: python3 scripts/fetch_emotes.py && python3 -c "import json;d=json.load(open('video/emotes.json'));print(len(d['items']));print(json.dumps(d['items'][:3],indent=1))" && python3 scripts/fetch_emotes.py
 
       - name: Rekam antrian di HP cloud

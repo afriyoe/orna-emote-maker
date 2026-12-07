@@ -11,15 +11,18 @@ GROUP_ID = os.environ.get("EMOTE_GROUP_ID", "595972265")        # komunitas ORNA
 CREATOR_TYPE = os.environ.get("EMOTE_CREATOR_TYPE", "2")         # 2 = komunitas/grup, 1 = user
 
 
-HOSTS = ["catalog.roblox.com", "catalog.roproxy.com"]   # roproxy = cermin publik, dipakai kalau Roblox membatasi
+# (host, jumlah coba). Roblox sering membatasi IP server GitHub (429) -> cepat pindah ke cermin publik roproxy
+HOSTS = [("catalog.roblox.com", 1), ("catalog.roproxy.com", 4)]
+MAX_PAGES = int(os.environ.get("EMOTE_MAX_PAGES") or 20)
 
 
 def get(url, tries=4):
     """GET JSON. Kena batas (429) -> tunggu sesuai Retry-After, lalu coba host cermin."""
     last = None
-    for host in HOSTS:
-        u = url.replace("catalog.roblox.com", host)
-        for i in range(tries):
+    hosts = HOSTS if "catalog.roblox.com" in url else [(None, tries)]
+    for host, n in hosts:
+        u = url.replace("catalog.roblox.com", host) if host else url
+        for i in range(n):
             try:
                 req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (orna-emote-bot)", "Accept": "application/json"})
                 with urllib.request.urlopen(req, timeout=30) as r:
@@ -27,10 +30,10 @@ def get(url, tries=4):
             except urllib.error.HTTPError as e:
                 last = e
                 wait = int(e.headers.get("Retry-After") or 0) or 10 * (i + 1)
-                print(f"{host}: HTTP {e.code}, tunggu {min(wait, 60)} dtk", flush=True)
-                if e.code not in (429, 500, 502, 503, 504):
+                print(f"{host or u.split('/')[2]}: HTTP {e.code}", flush=True)
+                if e.code not in (429, 500, 502, 503, 504) or i == n - 1:
                     break
-                time.sleep(min(wait, 60))
+                time.sleep(min(wait, 30))
             except Exception as e:
                 last = e
                 time.sleep(5)
@@ -39,7 +42,7 @@ def get(url, tries=4):
 
 def main():
     items, cursor = [], ""
-    for _ in range(20):
+    for _ in range(MAX_PAGES):
         q = {"Category": "12", "CreatorType": CREATOR_TYPE, "CreatorTargetId": GROUP_ID, "Limit": "30",
              "SortType": "3", "IncludeNotForSale": "true"}
         if cursor:
