@@ -10,7 +10,9 @@ file `.rbxanim` siap impor ke Roblox Studio, file `.blend`, video preview, dan l
 ## 📊 Dashboard emote
 
 <!-- DASHBOARD:START -->
-_Belum ada emote. Upload video ke folder `input/` untuk mulai._
+| Preview | Emote | Bagian video | Durasi | Status | File |
+|---|---|---|---|---|---|
+| <img src="output/tes_tiktok_dance/preview.gif" width="160"> | **tes_tiktok_dance**<br><sub>2026-12-07 22:34 WIB</sub> | 14.5–24.0 s<br>orang: kanan | 9.47 s | ✅ Siap | [.rbxanim](output/tes_tiktok_dance/ORNA_tes_tiktok_dance.rbxanim) · [.blend](output/tes_tiktok_dance/ORNA_tes_tiktok_dance.blend)<br>[video](output/tes_tiktok_dance/preview.mp4) · [laporan](output/tes_tiktok_dance/LAPORAN.md) |
 <!-- DASHBOARD:END -->
 
 ---

@@ -1,0 +1,64 @@
+{
+  "name": "tes_tiktok_dance",
+  "video": "input/tes_tiktok_dance.mp4",
+  "created": "2026-12-07 22:34 WIB",
+  "status": "ok",
+  "settings": {
+    "orang": "kanan",
+    "mulai": 14.5,
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.3,
+    "kedalaman": 0.55
+  },
+  "segment": {
+    "start_s": 14.5,
+    "end_s": 24.0,
+    "frames": 285,
+    "mode": "manual"
+  },
+  "video_seconds": 28.6,
+  "tracked_ratio": 1.0,
+  "lr_swaps_fixed": 1,
+  "turns_repaired": [
+    {
+      "start_s": 19.37,
+      "end_s": 20.87,
+      "turn_deg": -395,
+      "spin": true
+    }
+  ],
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.47,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.804,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 1
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.207,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": false
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      }
+    },
+    "bake": {
+      "keyframes": 285,
+      "seconds": 9.467
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
