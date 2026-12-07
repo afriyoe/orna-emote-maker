@@ -19,5 +19,5 @@
       "account": "headless_m"
     }
   ],
-  "error": "ADB tidak tersambung ke localhost:57457 (status terakhir: error: device 'localhost:57457' not found)"
+  "error": "VSPhone belum memberi info ADB lengkap. Pastikan HP menyala & tidak kedaluwarsa."
 }
