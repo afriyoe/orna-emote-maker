@@ -1,0 +1,44 @@
+name: emotes
+
+# Cek emote baru di komunitas Roblox ORNA EMOTE tiap jam -> video/emotes.json (dropdown dashboard).
+# Bisa juga dipicu tombol "Cek sekarang" di dashboard.
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+    inputs:
+      creator_id:
+        description: "(tes) ID pembuat lain; kosong = ORNA EMOTE"
+        required: false
+        default: ""
+      creator_type:
+        description: "(tes) 1 = user, 2 = komunitas"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: emotes
+  cancel-in-progress: false
+
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Ambil daftar emote ORNA EMOTE
+        env:
+          EMOTE_GROUP_ID: ${{ inputs.creator_id || vars.EMOTE_GROUP_ID || '595972265' }}
+          EMOTE_CREATOR_TYPE: ${{ inputs.creator_type || vars.EMOTE_CREATOR_TYPE || '2' }}
+        run: python3 scripts/fetch_emotes.py
+      - name: Simpan
+        run: |
+          git config user.name "orna-bot"
+          git config user.email "orna-bot@users.noreply.github.com"
+          git add video/emotes.json 2>/dev/null || true
+          git diff --cached --quiet && { echo "tidak ada perubahan"; exit 0; }
+          git commit -qm "emotes: perbarui daftar emote ORNA EMOTE"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break || sleep 5; done
