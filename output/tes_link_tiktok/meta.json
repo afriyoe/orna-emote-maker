@@ -1,9 +1,8 @@
 {
   "name": "tes_link_tiktok",
   "video": "input/tes_link_tiktok.mp4",
-  "created": "2026-12-07 23:33 WIB",
+  "created": "2026-12-08 00:07 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@x/video/7716538953716862229",
   "settings": {
     "orang": "kanan",
     "mulai": 14.5,
@@ -19,13 +18,13 @@
     "mode": "manual"
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 1.0,
+  "tracked_ratio": 0.999,
   "lr_swaps_fixed": 0,
   "turns_repaired": [
     {
-      "start_s": 19.57,
-      "end_s": 21.2,
-      "turn_deg": -755,
+      "start_s": 19.37,
+      "end_s": 20.87,
+      "turn_deg": -395,
       "spin": true
     }
   ],
@@ -37,14 +36,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 1.372,
+        "value": 0.843,
         "limit": "< 1.0",
-        "ok": false,
+        "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 10
+        "dihaluskan_otomatis": 4
       },
       "geser_badan_maks_stud": {
-        "value": 0.149,
+        "value": 0.194,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
