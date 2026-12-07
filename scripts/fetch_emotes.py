@@ -3,7 +3,7 @@
 Emote yang belum pernah terlihat diberi tanggal "firstSeen" supaya dashboard bisa menandainya BARU.
 Game di Roblox membaca toko yang sama secara langsung, jadi dashboard dan game selalu sinkron.
 """
-import json, os, pathlib, time, urllib.parse, urllib.request
+import json, os, pathlib, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 OUT = ROOT / "video" / "emotes.json"
@@ -11,17 +11,30 @@ GROUP_ID = os.environ.get("EMOTE_GROUP_ID", "595972265")        # komunitas ORNA
 CREATOR_TYPE = os.environ.get("EMOTE_CREATOR_TYPE", "2")         # 2 = komunitas/grup, 1 = user
 
 
+HOSTS = ["catalog.roblox.com", "catalog.roproxy.com"]   # roproxy = cermin publik, dipakai kalau Roblox membatasi
+
+
 def get(url, tries=4):
-    for i in range(tries):
-        try:
-            req = urllib.request.Request(url, headers={"User-Agent": "orna-emote-bot", "Accept": "application/json"})
-            with urllib.request.urlopen(req, timeout=30) as r:
-                return json.loads(r.read().decode())
-        except Exception as e:
-            if i == tries - 1:
-                raise
-            print("ulang:", e, flush=True)
-            time.sleep(3 * (i + 1))
+    """GET JSON. Kena batas (429) -> tunggu sesuai Retry-After, lalu coba host cermin."""
+    last = None
+    for host in HOSTS:
+        u = url.replace("catalog.roblox.com", host)
+        for i in range(tries):
+            try:
+                req = urllib.request.Request(u, headers={"User-Agent": "Mozilla/5.0 (orna-emote-bot)", "Accept": "application/json"})
+                with urllib.request.urlopen(req, timeout=30) as r:
+                    return json.loads(r.read().decode())
+            except urllib.error.HTTPError as e:
+                last = e
+                wait = int(e.headers.get("Retry-After") or 0) or 10 * (i + 1)
+                print(f"{host}: HTTP {e.code}, tunggu {min(wait, 60)} dtk", flush=True)
+                if e.code not in (429, 500, 502, 503, 504):
+                    break
+                time.sleep(min(wait, 60))
+            except Exception as e:
+                last = e
+                time.sleep(5)
+    raise RuntimeError(f"Katalog Roblox tidak bisa dibaca: {last}")
 
 
 def main():
@@ -44,7 +57,11 @@ def main():
         for i in range(0, len(items), 50):
             chunk = items[i:i + 50]
             ids = ",".join(str(x["id"]) for x in chunk)
-            th = get(f"https://thumbnails.roblox.com/v1/assets?assetIds={ids}&size=150x150&format=Png&isCircular=false")
+            try:
+                th = get(f"https://thumbnails.roblox.com/v1/assets?assetIds={ids}&size=150x150&format=Png&isCircular=false")
+            except RuntimeError as e:
+                print("gambar kecil dilewati:", e)
+                th = {}
             urls = {t["targetId"]: t.get("imageUrl") for t in th.get("data") or []}
             for x in chunk:
                 x["thumb"] = urls.get(x["id"])
@@ -72,4 +89,9 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except RuntimeError as e:
+        # jangan gagalkan workflow tiap jam; daftar lama tetap dipakai, dashboard melihat waktu cek terakhir
+        print("PERINGATAN:", e)
+        sys.exit(0 if OUT.exists() else 1)
