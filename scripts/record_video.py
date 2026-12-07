@@ -94,6 +94,11 @@ def vsphone_adb_target():
     if not m:
         raise RuntimeError("Format perintah SSH VSPhone tidak dikenali: " + cmd[:80])
     user_host, ssh_port, local_port, remote = m.groups()
+    # kalau VSPhone memberi port "adb connect localhost:PORT", pakai port itu untuk tunnel
+    pm = re.search(r"localhost:(\d+)", data.get("adb", "") or "")
+    if pm:
+        local_port = pm.group(1)
+    print(f"ADB VSPhone: tunnel ke {remote} lewat port lokal {local_port}", flush=True)
     print("Membuka tunnel ADB VSPhone...", flush=True)
     subprocess.run(["sshpass", "-p", key, "ssh", "-oHostKeyAlgorithms=+ssh-rsa",
                     "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null",
@@ -126,9 +131,23 @@ def main():
         d = pathlib.Path.home() / ".android"; d.mkdir(exist_ok=True)
         (d / "adbkey").write_text(key + "\n")
 
-    run(["adb", "connect", TARGET])
-    time.sleep(2)
-    adb("wait-for-device", timeout=60)
+    run(["adb", "start-server"], check=False)
+    ok = False
+    for attempt in range(8):
+        r = run(["adb", "connect", TARGET], check=False, timeout=20)
+        print((r.stdout + r.stderr).strip(), flush=True)
+        st = run(["adb", "-s", TARGET, "get-state"], check=False, timeout=15)
+        state = (st.stdout + st.stderr).strip()
+        print("status perangkat:", state, flush=True)
+        if state == "device":
+            ok = True
+            break
+        if "unauthorized" in state:
+            print("Perangkat meminta otorisasi ADB (unauthorized).", flush=True)
+        run(["adb", "disconnect", TARGET], check=False, timeout=10)
+        time.sleep(5)
+    if not ok:
+        raise RuntimeError(f"ADB tidak tersambung ke {TARGET} (status terakhir: {state})")
 
     # bersihkan sesi lama, layar menyala, lalu buka game
     adb("shell", "am", "force-stop", ROBLOX_PKG, check=False)
