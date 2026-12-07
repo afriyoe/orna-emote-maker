@@ -10,7 +10,7 @@ Variabel lingkungan:
   LOAD_WAIT    detik menunggu game + avatar siap sebelum merekam (default 75)
   JOB_ID       ID job dari dashboard
 """
-import hashlib, json, os, pathlib, re, subprocess, sys, time, urllib.request
+import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JOB_ID = os.environ["JOB_ID"]
@@ -36,18 +36,50 @@ def adb(*args, check=True, timeout=None):
     return run(["adb", "-s", TARGET, *args], check=check, timeout=timeout)
 
 
-def vs_post(path, body):
-    """POST ke VSPhone OpenAPI dengan tanda tangan V2: sha256(SK + ts + path + body)."""
-    raw = json.dumps(body, separators=(",", ":"))
+def _vs_headers_v2(path, raw):
     ts = str(int(time.time()))
     sign = hashlib.sha256((VS_SK + ts + path + raw).encode()).hexdigest()
-    req = urllib.request.Request(VS_HOST + path, data=raw.encode(), method="POST", headers={
-        "X-Access-Key": VS_AK, "X-Timestamp": ts, "X-Sign": sign, "Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=30) as r:
-        res = json.loads(r.read().decode())
-    if res.get("code") != 200:
-        raise RuntimeError(f"VSPhone API {path} gagal: {res.get('code')} {res.get('msg')}")
-    return res.get("data")
+    return {"X-Access-Key": VS_AK, "X-Timestamp": ts, "X-Sign": sign, "Content-Type": "application/json"}
+
+
+def _vs_headers_v4(path, raw):
+    host = VS_HOST.split("://", 1)[-1].split("/", 1)[0]
+    x_date = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime())
+    short = x_date[:8]
+    ctype, signed = "application/json", "content-type;host;x-content-sha256;x-date"
+    body_sha = hashlib.sha256(raw.encode()).hexdigest()
+    canonical = (f"host:{host}\nx-date:{x_date}\ncontent-type:{ctype}\n"
+                 f"signedHeaders:{signed}\nx-content-sha256:{body_sha}")
+    scope = f"{short}/armcloud-paas/request"
+    to_sign = f"HMAC-SHA256\n{x_date}\n{scope}\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+    h = lambda k, m: hmac.new(k, m.encode(), hashlib.sha256).digest()
+    key = h(h(h(VS_SK.encode(), short), "armcloud-paas"), "request")
+    sig = hmac.new(key, to_sign.encode(), hashlib.sha256).hexdigest()
+    return {"x-date": x_date, "x-host": host, "Content-Type": ctype,
+            "authorization": f"HMAC-SHA256 Credential={VS_AK}, SignedHeaders={signed}, Signature={sig}"}
+
+
+def vs_post(path, body):
+    """POST ke VSPhone OpenAPI. Coba tanda tangan V2, kalau ditolak pakai V4."""
+    raw = json.dumps(body, separators=(",", ":"))
+    last = ""
+    for name, make in (("V2", _vs_headers_v2), ("V4", _vs_headers_v4)):
+        req = urllib.request.Request(VS_HOST + path, data=raw.encode(), method="POST", headers=make(path, raw))
+        try:
+            with urllib.request.urlopen(req, timeout=30) as r:
+                res = json.loads(r.read().decode())
+        except urllib.error.HTTPError as e:
+            last = f"{name}: HTTP {e.code} {e.read().decode(errors='ignore')[:200]}"
+            print("VSPhone API ditolak ->", last, flush=True)
+            continue
+        if res.get("code") == 200:
+            print(f"VSPhone API OK (tanda tangan {name})", flush=True)
+            return res.get("data")
+        last = f"{name}: code {res.get('code')} {res.get('msg')}"
+        print("VSPhone API gagal ->", last, flush=True)
+        if res.get("code") not in (2019, 2031, 2032, 2033, 401):
+            break
+    raise RuntimeError("VSPhone API " + path + " gagal. " + last)
 
 
 def vsphone_adb_target():
@@ -131,7 +163,7 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except Exception as e:
+    except BaseException as e:
         try:
             set_status("failed", {"error": str(e)[:300]})
         except Exception:
