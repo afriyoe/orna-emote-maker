@@ -1,6 +1,6 @@
 {
   "id": "20261207213312",
-  "status": "failed",
+  "status": "done",
   "created": "2026-12-07T21:33:12.636Z",
   "duration": 15,
   "change": true,
@@ -19,5 +19,6 @@
       "account": "headless_m"
     }
   ],
-  "error": "ADB tidak tersambung ke localhost:57457 (status terakhir: error: device 'localhost:57457' not found)"
+  "error": "VSPhone belum memberi info ADB lengkap. Pastikan HP menyala & tidak kedaluwarsa.",
+  "finished": "2026-12-07T22:04:16Z"
 }

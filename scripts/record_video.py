@@ -10,7 +10,7 @@ Variabel lingkungan:
   LOAD_WAIT    detik menunggu game + avatar siap sebelum merekam (default 75)
   JOB_ID       ID job dari dashboard
 """
-import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
+import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JOB_ID = os.environ["JOB_ID"]
@@ -84,12 +84,27 @@ def vs_post(path, body):
 
 def vsphone_adb_target():
     """Nyalakan ADB di HP VSPhone, buka SSH tunnel, kembalikan alamat adb lokal."""
-    data = vs_post("/vsphone/api/padApi/adb", {"padCode": VS_PAD, "enable": True})
-    if isinstance(data, list):
-        data = data[0] if data else {}
-    cmd, key = data.get("command", ""), data.get("key", "")
-    if not cmd or not key:
-        raise RuntimeError("VSPhone belum memberi info ADB (HP mati / belum aktif?)")
+    # 1) nyalakan ADB di HP (wajib, kalau tidak info ADB tidak lengkap)
+    try:
+        r = vs_post("/vsphone/api/padApi/openOnlineAdb", {"padCodes": [VS_PAD], "openStatus": 1})
+        print("Nyalakan ADB:", r, flush=True)
+    except Exception as e:
+        print("openOnlineAdb gagal (lanjut):", e, flush=True)
+    # 2) ambil info koneksi; ulangi sampai lengkap (ada adb-proxy / user panjang)
+    data, cmd, key = {}, "", ""
+    for attempt in range(10):
+        time.sleep(4 if attempt else 6)
+        data = vs_post("/vsphone/api/padApi/adb", {"padCode": VS_PAD, "enable": True})
+        if isinstance(data, list):
+            data = data[0] if data else {}
+        cmd, key = data.get("command", "") or "", data.get("key", "") or ""
+        lspec = re.search(r"-L\s+\S+", cmd)
+        complete = bool(cmd and key and lspec and not re.search(r":localhost:1(\s|$)", cmd + " "))
+        print(f"Info ADB (percobaan {attempt + 1}): {'lengkap' if complete else 'belum lengkap'} -> {cmd}", flush=True)
+        if complete:
+            break
+    else:
+        raise RuntimeError("VSPhone belum memberi info ADB lengkap. Pastikan HP menyala & tidak kedaluwarsa.")
     adb_hint = data.get("adb", "") or ""
     print("Info ADB VSPhone -> command:", cmd, "| adb:", adb_hint, "| berlaku s/d:", data.get("expireTime"), flush=True)
     # jalankan perintah SSH persis seperti yang diberikan VSPhone (password = key)
@@ -117,23 +132,153 @@ def vsphone_adb_target():
     return f"localhost:{lm.group(1)}"
 
 
+def launch_data(job):
+    """Ringkas job jadi launchData deeplink Roblox (maks 200 byte). Terlalu panjang -> kirim ID job saja."""
+    acc_map = {"random": "r", "blocky": "b", "headless_m": "hm", "headless_f": "hf"}
+    parts = []
+    for d in job.get("dancers") or []:
+        e = d.get("emote") or {}
+        em = f"c{int(e['id'])}" if e.get("type") == "catalog" and e.get("id") else f"d{int(e.get('index') or 1)}"
+        a = d.get("account")
+        if isinstance(a, dict) and a.get("avatar"):
+            acc = f"a{int(a['avatar'])}"
+        elif isinstance(a, dict) and a.get("username"):
+            acc = "u" + re.sub(r"[^A-Za-z0-9_]", "", str(a["username"]))
+        else:
+            acc = acc_map.get(a, "r")
+        g = d.get("gender") if d.get("gender") in ("f", "m") else "any"
+        parts.append(f"{em},{int(d.get('pos') or 2)},{g},{acc}")
+    flags = "".join("1" if job.get(k, True) is not False else "0" for k in ("change", "brand", "products"))
+    s = (f"v1;i={job.get('id', '')};d={int(job.get('duration', 30))};f={flags};"
+         f"b={int(job.get('brandPct') or 60)};p={int(job.get('productPct') or 100)};D=" + "|".join(parts))
+    return s if len(s.encode()) <= 200 else f"j={job.get('id', '')}"
+
+
+def deeplink(job):
+    return f"roblox://placeId={PLACE_ID}&launchData={urllib.parse.quote(launch_data(job), safe='')}"
+
+
+def phone_cmd(script, wait=90):
+    """Jalankan perintah shell di HP lewat API VSPhone (tanpa ADB). Kembalikan teks hasil."""
+    data = vs_post("/vsphone/api/padApi/asyncCmd", {"padCodes": [VS_PAD], "scriptContent": script})
+    tid = (data[0] if isinstance(data, list) else data)["taskId"]
+    for _ in range(max(1, wait // 3)):
+        time.sleep(3)
+        res = vs_post("/vsphone/api/padApi/padTaskDetail", {"taskIds": [tid]})
+        r = res[0] if isinstance(res, list) and res else {}
+        st = str(r.get("taskStatus"))
+        if st == "3":
+            return (r.get("errorMsg") or r.get("taskResult") or "").strip()
+        if st in ("-1", "-2", "-3", "-4"):
+            raise RuntimeError(f"Perintah HP gagal ({st}): {r.get('errorMsg') or r.get('taskResult')}")
+    raise RuntimeError("Perintah HP tidak selesai tepat waktu")
+
+
+def gh_api(method, url, body=None, headers=None, raw=False):
+    tok = os.environ["GH_TOKEN"]
+    h = {"Authorization": f"Bearer {tok}", "Accept": "application/vnd.github+json"}
+    h.update(headers or {})
+    data = json.dumps(body).encode() if body is not None else None
+    req = urllib.request.Request(url, data=data, headers=h, method=method)
+    with urllib.request.urlopen(req, timeout=300) as r:
+        b = r.read()
+        return b if raw else (json.loads(b) if b else {})
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def download_asset(url):
+    """Unduh aset rilis: minta lokasi file ke GitHub, lalu ambil tanpa header Authorization."""
+    req = urllib.request.Request(url, headers={"Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+                                               "Accept": "application/octet-stream"})
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=300) as r:
+            return r.read()
+    except urllib.error.HTTPError as e:
+        if e.code not in (301, 302, 303, 307, 308):
+            raise
+        loc = e.headers["Location"]
+    with urllib.request.urlopen(loc, timeout=600) as r:
+        return r.read()
+
+
+def record_via_api(job, duration, raw_path):
+    """Rekam tanpa ADB: buka game, screenrecord, HP mengunggah ke rilis draft GitHub, runner mengunduh."""
+    repo = os.environ["GITHUB_REPOSITORY"]
+    api = f"https://api.github.com/repos/{repo}"
+    print("Mode API (tanpa ADB). Info HP:", phone_cmd("getprop ro.product.model; wm size").replace("\n", " | "), flush=True)
+    phone_cmd(f"am force-stop {ROBLOX_PKG}; input keyevent KEYCODE_WAKEUP; rm -f /sdcard/orna.mp4 /sdcard/orna.done /sdcard/orna.log; "
+              f"am start -a android.intent.action.VIEW -d '{deeplink(job)}' {ROBLOX_PKG}")
+    print("launchData:", launch_data(job), flush=True)
+    print(f"Game dibuka. Menunggu game & avatar siap {LOAD_WAIT} detik...", flush=True)
+    time.sleep(LOAD_WAIT)
+    print("Fokus layar:", phone_cmd("dumpsys window | grep -m1 mCurrentFocus"), flush=True)
+
+    phone_cmd(f"(screenrecord --bit-rate 12000000 --time-limit {duration} /sdcard/orna.mp4 >/sdcard/orna.log 2>&1; "
+              f"echo ok > /sdcard/orna.done) >/dev/null 2>&1 < /dev/null &")
+    print(f"Merekam {duration} detik...", flush=True)
+    time.sleep(duration + 3)
+    out = ""
+    for _ in range(20):
+        out = phone_cmd("[ -f /sdcard/orna.done ] && echo SELESAI; ls -l /sdcard/orna.mp4 2>&1; cat /sdcard/orna.log 2>/dev/null")
+        if "SELESAI" in out:
+            break
+        time.sleep(3)
+    print("File di HP:", out.replace("\n", " | "), flush=True)
+    if "No such file" in out or "orna.mp4" not in out:
+        raise RuntimeError("screenrecord tidak menghasilkan file di HP: " + out[:200])
+
+    rel = gh_api("POST", f"{api}/releases", {"tag_name": f"rec-{JOB_ID}-{int(time.time())}",
+                                              "name": f"rekaman sementara {JOB_ID}", "draft": True})
+    try:
+        up = (f"https://uploads.github.com/repos/{repo}/releases/{rel['id']}/assets?name=raw-{JOB_ID}.mp4")
+        tok = os.environ["GH_TOKEN"]
+        curl = (f"curl -sS -o /sdcard/orna.up -w '%{{http_code}}' -X POST -H 'Authorization: Bearer {tok}' "
+                f"-H 'Content-Type: video/mp4' --data-binary @/sdcard/orna.mp4 '{up}'")
+        phone_cmd(f"rm -f /sdcard/orna.code; (({curl}) || ({curl.replace('curl -sS', 'curl -sS --capath /system/etc/security/cacerts')})) "
+                  f"> /sdcard/orna.code 2>&1 < /dev/null &")
+        print("HP mengunggah rekaman...", flush=True)
+        code = ""
+        for _ in range(60):
+            time.sleep(5)
+            code = phone_cmd("cat /sdcard/orna.code 2>/dev/null")
+            if code:
+                break
+        print("Hasil unggah dari HP:", code[:200], flush=True)
+        assets = gh_api("GET", f"{api}/releases/{rel['id']}/assets")
+        if not assets:
+            raise RuntimeError(f"HP gagal mengunggah rekaman (kode {code[:120]})")
+        data = download_asset(assets[0]["url"])
+        raw_path.write_bytes(data)
+        print(f"Rekaman diunduh: {len(data)/1e6:.1f} MB", flush=True)
+    finally:
+        try:
+            gh_api("DELETE", f"{api}/releases/{rel['id']}")
+        except Exception as e:
+            print("Gagal hapus rilis sementara:", e, flush=True)
+        phone_cmd(f"am force-stop {ROBLOX_PKG}; rm -f /sdcard/orna.mp4 /sdcard/orna.up /sdcard/orna.code")
+
+
 def set_status(status, extra=None):
     job = json.loads(JOB_FILE.read_text())
     job["status"] = status
+    if status == "done":
+        job.pop("error", None)
     job.update(extra or {})
     text = json.dumps(job, indent=2)
     JOB_FILE.write_text(text)
     (ROOT / "video" / "current.json").write_text(text)
 
 
-def main():
+def record_via_adb(job, duration, raw):
     global TARGET
     if VS_AK and VS_SK and VS_PAD:
         TARGET = vsphone_adb_target()
     if not TARGET or not PLACE_ID:
         sys.exit("Isi secret VSPHONE_AK + VSPHONE_SK (atau VMOS_ADB) di repo.")
-    job = json.loads(JOB_FILE.read_text())
-    duration = max(5, min(170, int(job.get("duration", 30))))
 
     key = os.environ.get("ADB_KEY", "").strip()
     if key:
@@ -177,7 +322,7 @@ def main():
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
     adb("shell", "rm", "-f", "/sdcard/orna.mp4", check=False)
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
-        "-d", f"roblox://placeId={PLACE_ID}", ROBLOX_PKG)
+        "-d", deeplink(job), ROBLOX_PKG)
     print(f"Menunggu game & avatar siap {LOAD_WAIT} detik...", flush=True)
     time.sleep(LOAD_WAIT)
 
@@ -185,9 +330,22 @@ def main():
     adb("shell", "screenrecord", "--bit-rate", "16000000", "--time-limit", str(duration),
         "/sdcard/orna.mp4", timeout=duration + 60)
     time.sleep(2)
-    raw = ROOT / "raw.mp4"
     adb("pull", "/sdcard/orna.mp4", str(raw), timeout=180)
     adb("shell", "am", "force-stop", ROBLOX_PKG, check=False)
+
+
+
+def main():
+    global TARGET
+    if not PLACE_ID:
+        sys.exit("PLACE_ID kosong.")
+    job = json.loads(JOB_FILE.read_text())
+    duration = max(5, min(170, int(job.get("duration", 30))))
+    raw = ROOT / "raw.mp4"
+    if VS_AK and VS_SK and VS_PAD and os.environ.get("RECORD_MODE", "api") == "api":
+        record_via_api(job, duration, raw)
+    else:
+        record_via_adb(job, duration, raw)
 
     # 9:16 1080x1920: kalau rekaman landscape, ambil bagian tengah
     OUT_DIR.mkdir(parents=True, exist_ok=True)
