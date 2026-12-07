@@ -80,10 +80,18 @@ jobs:
 
       - name: Install paket sistem (ffmpeg, OpenGL untuk render)
         if: steps.find.outputs.count != '0'
+        timeout-minutes: 20
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libglx-mesa0 libgles2 libxkbcommon0 \
-            libsm6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libx11-6 libxext6 >/dev/null
+          # server paket kadang lambat/macet: batasi waktu dan coba ulang
+          for i in 1 2 3; do
+            if timeout 240 sudo apt-get update -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 && \
+               timeout 360 sudo apt-get install -y -qq -o Acquire::Retries=3 ffmpeg libegl1 libgl1 libglx-mesa0 libgles2 \
+                 libxkbcommon0 libsm6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libx11-6 libxext6 >/dev/null; then
+              exit 0
+            fi
+            echo "apt gagal/lambat, coba lagi ($i)"; sleep 15
+          done
+          exit 1
 
       - name: Cache model pose & add-on exporter
         if: steps.find.outputs.count != '0'
