@@ -1,0 +1,45 @@
+name: video
+
+# Dipicu dari dashboard (tab "Video Promo"). Membuka game ORNA di HP cloud (VMOS) lewat ADB,
+# merekam layar, mengubah ke 9:16, lalu menyimpan hasil ke video/results/<job>.mp4
+on:
+  workflow_dispatch:
+    inputs:
+      job_id:
+        description: "ID job dari dashboard"
+        required: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: video-recorder        # satu HP = satu rekaman pada satu waktu
+  cancel-in-progress: false
+
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pasang adb & ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq android-tools-adb ffmpeg jq
+
+      - name: Rekam di HP cloud
+        env:
+          ADB_TARGET: ${{ secrets.VMOS_ADB }}          # contoh: 1.2.3.4:5555  (dari panel VMOS)
+          ADB_KEY: ${{ secrets.VMOS_ADB_KEY }}         # opsional: isi adbkey kalau HP meminta otorisasi
+          PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}     # ID place game ORNA yang sudah dipublish
+          LOAD_WAIT: ${{ vars.VIDEO_LOAD_WAIT || '75' }}
+          JOB_ID: ${{ inputs.job_id }}
+        run: python3 scripts/record_video.py
+
+      - name: Simpan hasil
+        if: always()
+        run: |
+          git config user.name "orna-bot"
+          git config user.email "orna-bot@users.noreply.github.com"
+          git add video/results video/jobs video/current.json
+          git commit -m "video: hasil ${{ inputs.job_id }}" || echo "tidak ada perubahan"
+          for i in 1 2 3; do git pull --rebase -q && git push -q && break || sleep 5; done
