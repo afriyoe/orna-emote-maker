@@ -86,6 +86,39 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
         W[:, below] += delta[:, None, :]
 
 
+LEGS = {"L": (23, 25, 27, 29, 31), "R": (24, 26, 28, 30, 32)}
+
+
+def legs_from_view(W: np.ndarray, I: np.ndarray) -> dict:
+    """Legs that are out of the video frame (or hidden) are only guessed by MediaPipe and look broken.
+    Blend them towards a natural standing leg under the hip, by how clearly knee/ankle are seen."""
+    n = len(W); up = np.array([0, 0, 1.0]); info = {}
+    def seen(k):
+        y, v = I[:, k, 1], I[:, k, 3]
+        inside = np.clip((1.0 - y) / 0.05, 0, 1)        # fades out at the bottom edge of the video
+        return inside * np.clip((v - 0.05) / 0.2, 0, 1)  # visibility only matters when very low (baggy pants!)
+    for side, (hp, kn, an, he, to) in LEGS.items():
+        conf = np.minimum(seen(kn), np.maximum(seen(an), 0.3 * seen(kn)))   # feet out of frame = guessed legs
+        k = 15; cp = np.pad(conf, k, mode="edge")
+        conf = np.convolve(cp, np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+        info[side] = round(float(conf.mean()), 2)
+        if conf.min() > 0.95:
+            continue
+        L1 = np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1))
+        L2 = np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1))
+        hipv = W[:, 24] - W[:, 23]
+        f = np.cross(up, hipv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
+        out = (1 if side == "R" else -1) * hipv / (np.linalg.norm(hipv, axis=1, keepdims=True) + 1e-9)
+        knee = W[:, hp] + (-up * L1 + out * 0.02 + f * 0.02)
+        ank = knee + (-up * L2 + out * 0.01)
+        heel = ank - f * 0.05 - up * 0.05
+        toe = ank + f * 0.15 - up * 0.07
+        w = (1 - conf)[:, None]
+        for idx, target in ((kn, knee), (an, ank), (he, heel), (to, toe)):
+            W[:, idx] = W[:, idx] * (1 - w) + target * w
+    return info
+
+
 def fix_flips(W: np.ndarray, I: np.ndarray) -> int:
     flips = 0
     for i in range(1, len(W)):
@@ -251,6 +284,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
     anchor_limbs(W, I, Wd, Hd)
+    legs_seen = legs_from_view(W, I)
     depthf = np.full(len(W), st.kedalaman)
     turns = repair_turns(W, depthf, st.kedalaman)
 
@@ -288,6 +322,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         "tracked_ratio": round(float(valid.mean()), 3),
         "orang_di_video": int(d["people"]) if "people" in d else None,
         "lr_swaps_fixed": flips,
+        "kaki_terlihat": legs_seen,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],
     }
     return meta

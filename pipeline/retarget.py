@@ -116,10 +116,29 @@ class Retargeter:
         self.prev_hinge[key] = (body.transposed() @ v).normalized()
         return v
 
-    def arm_ik(self, side, P, Rc, depth, n_human, ids):
+    def _roll_axis(self, key, y, chest_x, Rc):
+        """Side axis of an arm block. It is carried over from last frame (always continuous, so the
+        block never flips) and pulled gently towards the body's sideways axis (faces keep facing
+        front/back like a normal Roblox arm)."""
+        prev_local = self.prev_hinge.get(key)
+        prev = (Rc @ prev_local).normalized() if prev_local is not None else chest_x
+        x = prev - y * prev.dot(y)
+        tgt = chest_x - y * chest_x.dot(y)
+        if x.length < 1e-4:
+            x = tgt if tgt.length > 1e-4 else Rc.col[1].to_3d()
+        x.normalize()
+        if tgt.length > 1e-4:
+            pull = 0.18 * min(1.0, tgt.length / 0.5)       # weaker when the arm points sideways
+            x = x * (1 - pull) + tgt.normalized() * pull
+            x = x - y * x.dot(y)
+            x = x.normalized() if x.length > 1e-6 else tgt.normalized()
+        self.prev_hinge[key] = (Rc.transposed() @ x).normalized()
+        return x
+
+    def arm_ik(self, side, P, Rc, depth, ids):
         """Place the rig's wrist where the dancer's wrist is *relative to her body*, rescaled to Roblox
-        proportions (wide shoulders, short arms), then solve the 2-bone arm. Hands that meet in front of
-        the chest also meet on the blocky rig, so the move reads like the video."""
+        proportions (wide shoulders, short arms), keep her elbow bend, then solve the 2-bone arm.
+        The arm blocks keep a natural roll (side faces sideways), the elbow goes where hers goes."""
         sh, el, wr = ids
         g = self.armgeo[side]
         Ls, Rs = P[11], P[12]
@@ -132,6 +151,8 @@ class Retargeter:
         S = self.pb[f"FK_UpperArm.{side}"].head.copy()
         other = self.pb[f"FK_UpperArm.{'R' if side == 'L' else 'L'}"].head
         Cr = (S + other) / 2
+        chest_x = Rc.col[0].to_3d().normalized()
+        out = chest_x if side == "R" else -chest_x
 
         def to_rig(pt):
             v = RcT @ (pt - Ch)
@@ -141,30 +162,53 @@ class Retargeter:
             loc = Vector((xr, v.y * depth * s_arm, v.z * s_arm))
             # keep hands in front of the torso block, not inside it (smooth, no popping)
             wx = min(1.0, max(0.0, (g["half_w"] - 0.2 - abs(loc.x)) / 0.5))
-            wz = min(1.0, max(0.0, (loc.z + 1.8) / 0.4, 0.0)) * min(1.0, max(0.0, (0.5 - loc.z) / 0.4))
-            w = wx * wz
-            if w > 0:
-                m = 0.6 * w
-                loc.y = max(loc.y, m)
+            wz = min(1.0, max(0.0, (loc.z + 1.8) / 0.4)) * min(1.0, max(0.0, (0.5 - loc.z) / 0.4))
+            if wx * wz > 0:
+                loc.y = max(loc.y, 0.6 * wx * wz)
             return Cr + Rc @ loc
 
         T = to_rig(P[wr])
-        n = n_human.normalized()            # bend side comes from the clip-wide hinge plan: never flips
+        # elbow direction of the dancer (sideways from the shoulder-wrist line), same body frame
+        hu = P[wr] - P[sh]
+        he = P[el] - P[sh]
+        hu_n = hu.normalized() if hu.length > 1e-6 else Vector((0, 0, -1))
+        pole_h = he - hu_n * he.dot(hu_n)
+        pole_h = Vector((pole_h.x, pole_h.y * depth, pole_h.z))
+        ext = min(1.0, hu.length / arm_len)          # keep her elbow bend
         l1, l2 = g["l1"], g["l2"]
-        Sp = S + n * g["lat"]               # the arm block hangs 0.5 stud outside the shoulder joint
-        d_vec = T - Sp
-        d = min(max(d_vec.length, abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
-        dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
-        a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
-        h = max(l1 * l1 - a * a, 0.0) ** 0.5
-        pole = dirT.cross(n)
-        if pole.length < 1e-4:
-            pole = Rc.col[1].to_3d()
-        pole.normalize()
-        E = Sp + dirT * a + pole * h
-        W_ = Sp + dirT * d
-        y1 = (E - Sp).normalized(); y2 = (W_ - E).normalized()
-        return y1, y2, n
+        y1 = (T - S).normalized() if (T - S).length > 1e-6 else Vector((0, 0, -1))
+        for _ in range(3):
+            x1 = self._peek_roll(f"ua{side}", y1, chest_x, Rc)
+            Sp = S + x1 * g["lat"]              # the arm block hangs 0.5 stud outside the shoulder joint
+            d_vec = T - Sp
+            dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
+            # Roblox arms are short for the wide body: reach the mapped hand position, but never bend
+            # more than the dancer does (a straight human arm stays straight)
+            d = min(max(reach * ext, min(d_vec.length, reach), abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
+            a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+            h = max(l1 * l1 - a * a, 0.0) ** 0.5
+            pole = pole_h - dirT * pole_h.dot(dirT)
+            if pole.length < 1e-4:
+                pole = out - dirT * out.dot(dirT)
+                if pole.length < 1e-4:
+                    pole = Rc.col[1].to_3d()
+            pole.normalize()
+            E = Sp + dirT * a + pole * h
+            W_ = Sp + dirT * d
+            y1 = (E - Sp).normalized()
+        y2 = (W_ - E).normalized()
+        x1 = self._roll_axis(f"ua{side}", y1, chest_x, Rc)
+        x2 = self._roll_axis(f"la{side}", y2, chest_x, Rc)
+        return y1, y2, x1, x2
+
+    def _peek_roll(self, key, y, chest_x, Rc):
+        saved = self.prev_hinge.get(key)
+        x = self._roll_axis(key, y, chest_x, Rc)
+        if saved is None:
+            self.prev_hinge.pop(key, None)
+        else:
+            self.prev_hinge[key] = saved
+        return x
 
     def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
         signs = signs or {}
@@ -189,13 +233,11 @@ class Retargeter:
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
-            n_arm = self.hinge_axis("arm" + side, up_a, lo_a, chest_x, Rc, signs.get("arm" + side, 1.0))            # elbows flex forward -> +X at rest
-            y1, y2, n_arm = self.arm_ik(side, P, Rc, depth, n_arm, (sh, el, wr))
-            self.aim(f"FK_UpperArm.{side}", y1, n_arm, X)
-            self.aim(f"FK_LowerArm.{side}", y2, n_arm, X)
-            lo_a = y2
-            hand = lo_a  # Roblox hands are small blocks: keep the wrist straight (finger landmarks are too noisy)
-            self.aim(f"FK_Hand.{side}", hand, n_arm, X)
+            y1, y2, x1, x2 = self.arm_ik(side, P, Rc, depth, (sh, el, wr))
+            self.aim(f"FK_UpperArm.{side}", y1, x1, X)
+            self.aim(f"FK_LowerArm.{side}", y2, x2, X)
+            # Roblox hands are small blocks: keep the wrist straight (finger landmarks are too noisy)
+            self.aim(f"FK_Hand.{side}", y2, x2, X)
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
             n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
             self.aim(f"FK_UpperLeg.{side}", up_l, n_leg, -X)
@@ -383,15 +425,16 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         keys.append(n - 1)
     arm, sc = _load_rig(rig, action_name)
     softened = 0
-    for it in range(10):
+    MAX_IT = 16
+    for it in range(MAX_IT + 1):
         poses = _solve(arm, W, rootx, depthf, keys, loop)
         _write_keys(arm, sc, poses, keys, n)
         sp = _part_speeds(arm, sc)
         fast = np.flatnonzero(sp >= SPEED_LIMIT)
-        if not len(fast):
+        if not len(fast) or it == MAX_IT:          # the last pass is always solved and written
             break
         softened += 1
-        w = min(15, 7 + 2 * (it // 2) * 2)
+        w = min(21, 7 + 2 * (it // 2) * 2)
         local = _rotz_frames(W, -yaw)          # pose relative to the body's facing direction
         local = _soften(local, fast, radius=5 + it, width=w)
         yaw = _soften(yaw, fast, radius=5 + it, width=w)
