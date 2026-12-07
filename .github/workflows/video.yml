@@ -49,8 +49,9 @@ jobs:
 
       - name: Rekam di HP cloud
         if: ${{ inputs.job_id != 'probe' }}
-        timeout-minutes: 10
+        timeout-minutes: 15
         env:
+          GH_TOKEN: ${{ github.token }}
           VSPHONE_AK: ${{ secrets.VSPHONE_AK }}        # VSPhone → Alat platform → API → Access Key ID
           VSPHONE_SK: ${{ secrets.VSPHONE_SK }}        # VSPhone → Alat platform → API → Secret Access Key
           VSPHONE_PAD: ${{ vars.VSPHONE_PAD || 'ACP2509195G8R5GA' }}   # ID HP VSPhone
