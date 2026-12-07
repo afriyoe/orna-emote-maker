@@ -1,6 +1,6 @@
 {
   "id": "20261207210143",
-  "status": "running",
+  "status": "done",
   "created": "2026-12-07T21:01:43.511Z",
   "duration": 15,
   "change": true,
@@ -20,5 +20,6 @@
     }
   ],
   "started": "2026-12-07T22:18:00Z",
-  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47931999497"
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47931999497",
+  "finished": "2026-12-07T22:20:32Z"
 }
