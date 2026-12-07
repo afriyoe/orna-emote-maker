@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_01",
   "video": "input/orna_emote_viral_01.mp4",
-  "created": "2026-12-08 00:59 WIB",
+  "created": "2026-12-08 01:51 WIB",
   "status": "ok",
   "settings": {
     "orang": "tengah",
@@ -30,14 +30,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 2.72,
+        "value": 0.803,
         "limit": "< 1.0",
-        "ok": false,
+        "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 10
+        "dihaluskan_otomatis": 6
       },
       "geser_badan_maks_stud": {
-        "value": 0.814,
+        "value": 0.798,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": true

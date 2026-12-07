@@ -1,6 +1,6 @@
 # Laporan emote: orna_emote_viral_01
 
-**Status: PERLU DICEK ⚠️**
+**Status: SIAP UPLOAD ✅**
 
 ![preview](preview.gif)
 
@@ -16,8 +16,8 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 2.72 | < 1.0 | ❌ |
-| Geser badan maks (stud) | 0.814 | sekecil mungkin (< 1.0) | ⚠️ |
+| Gerak tercepat (stud/frame) | 0.803 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.798 | sekecil mungkin (< 1.0) | ⚠️ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 
 ## File
@@ -34,4 +34,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-08 00:59 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 01:51 WIB · Blender 5.2.1 LTS_
