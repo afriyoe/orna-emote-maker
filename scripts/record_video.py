@@ -14,8 +14,9 @@ import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JOB_ID = os.environ["JOB_ID"]
-JOB_FILE = ROOT / "video" / "jobs" / f"{JOB_ID}.json"
-OUT_DIR = ROOT / "video" / "results"
+DATA = pathlib.Path(os.environ.get("VIDEO_DATA_ROOT") or ROOT)
+JOB_FILE = DATA / "video" / "jobs" / f"{JOB_ID}.json"
+OUT_DIR = DATA / "video" / "results"
 TARGET = os.environ.get("ADB_TARGET", "").strip()
 # VSPhone OpenAPI (V2 simplified signature)
 VS_AK = os.environ.get("VSPHONE_AK", "").strip()
@@ -59,26 +60,47 @@ def _vs_headers_v4(path, raw):
             "authorization": f"HMAC-SHA256 Credential={VS_AK}, SignedHeaders={signed}, Signature={sig}"}
 
 
+_VS_SIGN = []  # tanda tangan yang terbukti berhasil (V4 untuk akun ini)
+
+
+class KnownError(RuntimeError):
+    """Gagal dengan sebab yang sudah jelas: job langsung ditandai gagal + alasannya, tidak dicoba ulang."""
+
+
+class Cancelled(RuntimeError):
+    pass
+
+
 def vs_post(path, body):
-    """POST ke VSPhone OpenAPI. Coba tanda tangan V2, kalau ditolak pakai V4."""
+    """POST ke VSPhone OpenAPI. Coba tanda tangan V2, kalau ditolak pakai V4 (lalu diingat)."""
     raw = json.dumps(body, separators=(",", ":"))
     last = ""
-    for name, make in (("V2", _vs_headers_v2), ("V4", _vs_headers_v4)):
+    signs = [x for x in (("V2", _vs_headers_v2), ("V4", _vs_headers_v4)) if not _VS_SIGN or x[0] == _VS_SIGN[0]]
+    auth_fail = 0
+    for name, make in signs:
         req = urllib.request.Request(VS_HOST + path, data=raw.encode(), method="POST", headers=make(path, raw))
         try:
             with urllib.request.urlopen(req, timeout=30) as r:
                 res = json.loads(r.read().decode())
         except urllib.error.HTTPError as e:
             last = f"{name}: HTTP {e.code} {e.read().decode(errors='ignore')[:200]}"
-            print("VSPhone API ditolak ->", last, flush=True)
+            auth_fail += e.code == 401
+            continue
+        except (urllib.error.URLError, TimeoutError) as e:
+            last = f"{name}: {e}"
             continue
         if res.get("code") == 200:
-            print(f"VSPhone API OK (tanda tangan {name})", flush=True)
+            if not _VS_SIGN:
+                _VS_SIGN.append(name)
+                print(f"VSPhone API OK (tanda tangan {name})", flush=True)
             return res.get("data")
         last = f"{name}: code {res.get('code')} {res.get('msg')}"
-        print("VSPhone API gagal ->", last, flush=True)
-        if res.get("code") not in (2019, 2031, 2032, 2033, 401):
-            break
+        if res.get("code") in (2019, 2031, 2032, 2033, 401):
+            auth_fail += 1
+            continue
+        break
+    if auth_fail == len(signs):
+        raise KnownError("Kunci API VSPhone ditolak. Cek secret VSPHONE_AK / VSPHONE_SK di repo mesin.")
     raise RuntimeError("VSPhone API " + path + " gagal. " + last)
 
 
@@ -161,7 +183,11 @@ def deeplink(job):
 def phone_cmd(script, wait=90):
     """Jalankan perintah shell di HP lewat API VSPhone (tanpa ADB). Kembalikan teks hasil."""
     data = vs_post("/vsphone/api/padApi/asyncCmd", {"padCodes": [VS_PAD], "scriptContent": script})
-    tid = (data[0] if isinstance(data, list) else data)["taskId"]
+    first = (data[0] if isinstance(data, list) and data else data) or {}
+    if str(first.get("vmStatus", 1)) == "0":
+        raise KnownError(f"HP VSPhone {VS_PAD} sedang mati/offline atau masa sewanya habis. "
+                         "Nyalakan / perpanjang HP di VSPhone, lalu klik Coba lagi.")
+    tid = first["taskId"]
     for _ in range(max(1, wait // 3)):
         time.sleep(3)
         res = vs_post("/vsphone/api/padApi/padTaskDetail", {"taskIds": [tid]})
@@ -205,22 +231,57 @@ def download_asset(url):
         return r.read()
 
 
+def remote_status():
+    """Status job terbaru di GitHub (dashboard bisa mengubahnya jadi 'cancel')."""
+    try:
+        repo = os.environ["GITHUB_REPOSITORY"]
+        b = gh_api("GET", f"https://api.github.com/repos/{repo}/contents/video/jobs/{JOB_ID}.json?ref=main",
+                   headers={"Accept": "application/vnd.github.raw"}, raw=True)
+        return json.loads(b).get("status")
+    except Exception:
+        return None
+
+
+def check_cancel():
+    if remote_status() in ("cancel", "cancelled"):
+        raise Cancelled("Dibatalkan manual dari dashboard.")
+
+
+def wait_checking(seconds, step=10):
+    end = time.time() + seconds
+    while time.time() < end:
+        time.sleep(min(step, max(0, end - time.time())))
+        check_cancel()
+
+
 def record_via_api(job, duration, raw_path):
     """Rekam tanpa ADB: buka game, screenrecord, HP mengunggah ke rilis draft GitHub, runner mengunduh."""
     repo = os.environ["GITHUB_REPOSITORY"]
     api = f"https://api.github.com/repos/{repo}"
-    print("Mode API (tanpa ADB). Info HP:", phone_cmd("getprop ro.product.model; wm size").replace("\n", " | "), flush=True)
+    info = phone_cmd(f"getprop ro.product.model; pm path {ROBLOX_PKG} || echo NO_ROBLOX")
+    print("Mode API (tanpa ADB). Info HP:", info.replace("\n", " | "), flush=True)
+    if "NO_ROBLOX" in info:
+        raise KnownError("Aplikasi Roblox belum terpasang di HP VSPhone. Pasang & login Roblox dulu, lalu Coba lagi.")
+    check_cancel()
     phone_cmd(f"am force-stop {ROBLOX_PKG}; input keyevent KEYCODE_WAKEUP; rm -f /sdcard/orna.mp4 /sdcard/orna.done /sdcard/orna.log; "
               f"am start -a android.intent.action.VIEW -d '{deeplink(job)}' {ROBLOX_PKG}")
     print("launchData:", launch_data(job), flush=True)
     print(f"Game dibuka. Menunggu game & avatar siap {LOAD_WAIT} detik...", flush=True)
-    time.sleep(LOAD_WAIT)
-    print("Fokus layar:", phone_cmd("dumpsys window | grep -m1 mCurrentFocus"), flush=True)
+    wait_checking(LOAD_WAIT)
+    focus = phone_cmd("dumpsys window | grep -m1 mCurrentFocus")
+    print("Fokus layar:", focus, flush=True)
+    if ROBLOX_PKG not in focus:
+        raise KnownError("Roblox tidak terbuka di HP (mungkin minta login ulang / update). "
+                         "Buka HP di VSPhone, cek Roblox, lalu Coba lagi.")
 
     phone_cmd(f"(screenrecord --bit-rate 12000000 --time-limit {duration} /sdcard/orna.mp4 >/sdcard/orna.log 2>&1; "
               f"echo ok > /sdcard/orna.done) >/dev/null 2>&1 < /dev/null &")
     print(f"Merekam {duration} detik...", flush=True)
-    time.sleep(duration + 3)
+    try:
+        wait_checking(duration + 3)
+    except Cancelled:
+        phone_cmd("pkill -INT screenrecord; true")
+        raise
     out = ""
     for _ in range(20):
         out = phone_cmd("[ -f /sdcard/orna.done ] && echo SELESAI; ls -l /sdcard/orna.mp4 2>&1; cat /sdcard/orna.log 2>/dev/null")
@@ -229,7 +290,7 @@ def record_via_api(job, duration, raw_path):
         time.sleep(3)
     print("File di HP:", out.replace("\n", " | "), flush=True)
     if "No such file" in out or "orna.mp4" not in out:
-        raise RuntimeError("screenrecord tidak menghasilkan file di HP: " + out[:200])
+        raise KnownError("Perekam layar HP tidak menghasilkan video: " + out[:150])
 
     rel = gh_api("POST", f"{api}/releases", {"tag_name": f"rec-{JOB_ID}-{int(time.time())}",
                                               "name": f"rekaman sementara {JOB_ID}", "draft": True})
@@ -265,12 +326,12 @@ def record_via_api(job, duration, raw_path):
 def set_status(status, extra=None):
     job = json.loads(JOB_FILE.read_text())
     job["status"] = status
-    if status == "done":
+    if status in ("done", "running"):
         job.pop("error", None)
     job.update(extra or {})
     text = json.dumps(job, indent=2)
     JOB_FILE.write_text(text)
-    (ROOT / "video" / "current.json").write_text(text)
+    (DATA / "video" / "current.json").write_text(text)
 
 
 def record_via_adb(job, duration, raw):
@@ -361,11 +422,19 @@ def main():
 
 
 if __name__ == "__main__":
+    now = lambda: time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     try:
         main()
+    except Cancelled as e:
+        set_status("cancelled", {"error": str(e), "finished": now()})
+        print("DIBATALKAN:", e, flush=True)
+    except KnownError as e:
+        set_status("failed", {"error": str(e), "known": True, "finished": now()})
+        print("GAGAL (sebab jelas):", e, flush=True)
+        sys.exit(3)
     except BaseException as e:
         try:
-            set_status("failed", {"error": str(e)[:300]})
+            set_status("failed", {"error": str(e)[:300], "finished": now()})
         except Exception:
             pass
         raise

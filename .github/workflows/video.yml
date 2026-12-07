@@ -1,13 +1,14 @@
 name: video
 
-# Dipicu dari dashboard (tab "Video Promo"). Membuka game ORNA di HP cloud (VSPhone/VMOS) lewat ADB,
-# merekam layar, mengubah ke 9:16, lalu menyimpan hasil ke video/results/<job>.mp4
+# Dipicu dari dashboard (tab "Video Promo"). Merekam SEMUA job berstatus "pending" satu per satu
+# (antrian), di HP cloud VSPhone lewat API, lalu menyimpan hasil ke video/results/<job>.mp4
 on:
   workflow_dispatch:
     inputs:
       job_id:
-        description: "ID job dari dashboard"
-        required: true
+        description: "ID job dari dashboard (kosong = proses antrian; 'probe' = cek HP)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -19,7 +20,7 @@ concurrency:
 jobs:
   record:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
@@ -47,9 +48,9 @@ jobs:
           VSPHONE_PAD: ${{ vars.VSPHONE_PAD || 'ACP2509195G8R5GA' }}
         run: python3 scripts/vsphone_probe.py
 
-      - name: Rekam di HP cloud
+      - name: Rekam antrian di HP cloud
         if: ${{ inputs.job_id != 'probe' }}
-        timeout-minutes: 15
+        timeout-minutes: 110
         env:
           GH_TOKEN: ${{ github.token }}
           VSPHONE_AK: ${{ secrets.VSPHONE_AK }}        # VSPhone → Alat platform → API → Access Key ID
@@ -59,14 +60,4 @@ jobs:
           ADB_KEY: ${{ secrets.VMOS_ADB_KEY }}         # opsional: isi adbkey kalau HP meminta otorisasi
           PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID || '80381610028330' }}  # ORNA Dance Viral
           LOAD_WAIT: ${{ vars.VIDEO_LOAD_WAIT || '75' }}
-          JOB_ID: ${{ inputs.job_id }}
-        run: python3 scripts/record_video.py
-
-      - name: Simpan hasil
-        if: ${{ always() && inputs.job_id != 'probe' }}
-        run: |
-          git config user.name "orna-bot"
-          git config user.email "orna-bot@users.noreply.github.com"
-          git add video/results video/jobs video/current.json
-          git commit -m "video: hasil ${{ inputs.job_id }}" || echo "tidak ada perubahan"
-          for i in 1 2 3; do git pull --rebase -q && git push -q && break || sleep 5; done
+        run: python3 scripts/video_queue.py
