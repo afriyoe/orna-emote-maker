@@ -1,9 +1,8 @@
 {
   "name": "orna_emote_viral_03",
   "video": "input/orna_emote_viral_03.mp4",
-  "created": "2026-12-08 03:30 WIB",
+  "created": "2026-12-08 05:00 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@solieeee0212/video/7716654468657335585?q=dance%20viral&t=1796660089226",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,13 +12,13 @@
     "kedalaman": 0.55
   },
   "segment": {
-    "start_s": 3.6,
-    "end_s": 13.1,
+    "start_s": 4.0,
+    "end_s": 13.5,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 14.43,
-  "tracked_ratio": 0.998,
+  "tracked_ratio": 0.972,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
   "turns_repaired": [],
@@ -31,14 +30,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.843,
+        "value": 0.816,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 5
       },
       "geser_badan_maks_stud": {
-        "value": 0.267,
+        "value": 0.204,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false

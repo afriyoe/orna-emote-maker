@@ -9,19 +9,15 @@
 - Diambil dari detik **14.5 – 24.0** (manual)
 - Panjang emote: **9.47 detik** (285 frame, 30 fps)
 - Orang yang diambil: **kanan**
-- Orang terlacak di 100% frame video
-
-## Putaran yang diperbaiki otomatis
-
-- Detik 19.37–20.87: putaran penuh (-395°)
+- Orang terlacak di 94% frame video
 
 ## Validasi emote Roblox
 
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.804 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.207 | sekecil mungkin (< 1.0) | ✅ |
+| Gerak tercepat (stud/frame) | 0.845 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.191 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 
 ## File
@@ -38,4 +34,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-07 22:34 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 05:15 WIB · Blender 5.2.1 LTS_

@@ -35,4 +35,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-08 04:39 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 05:05 WIB · Blender 5.2.1 LTS_
