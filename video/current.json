@@ -1,7 +1,7 @@
 {
-  "id": "20261207213312",
-  "status": "done",
-  "created": "2026-12-07T21:33:12.636Z",
+  "id": "20261207205013",
+  "status": "running",
+  "created": "2026-12-07T20:50:13.761Z",
   "duration": 15,
   "change": true,
   "brand": true,
@@ -12,13 +12,13 @@
     {
       "emote": {
         "type": "default",
-        "index": 2
+        "index": 1
       },
-      "pos": 1,
+      "pos": 2,
       "gender": "any",
       "account": "headless_m"
     }
   ],
-  "error": "VSPhone belum memberi info ADB lengkap. Pastikan HP menyala & tidak kedaluwarsa.",
-  "finished": "2026-12-07T22:04:16Z"
+  "started": "2026-12-07T22:15:23Z",
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47931999497"
 }
