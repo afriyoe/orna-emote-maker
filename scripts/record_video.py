@@ -132,6 +132,8 @@ def main():
         (d / "adbkey").write_text(key + "\n")
 
     run(["adb", "start-server"], check=False)
+    v = run(["adb", "version"], check=False)
+    print((v.stdout or "").splitlines()[0] if v.stdout else "adb ?", flush=True)
     ok = False
     for attempt in range(8):
         r = run(["adb", "connect", TARGET], check=False, timeout=20)
@@ -144,7 +146,19 @@ def main():
             break
         if "unauthorized" in state:
             print("Perangkat meminta otorisasi ADB (unauthorized).", flush=True)
+        if "offline" in state:
+            run(["adb", "reconnect", "offline"], check=False, timeout=15)
+            time.sleep(4)
+            st = run(["adb", "-s", TARGET, "get-state"], check=False, timeout=15)
+            state = (st.stdout + st.stderr).strip()
+            print("setelah reconnect:", state, flush=True)
+            if state == "device":
+                ok = True
+                break
         run(["adb", "disconnect", TARGET], check=False, timeout=10)
+        if attempt == 3:
+            run(["adb", "kill-server"], check=False, timeout=10)
+            run(["adb", "start-server"], check=False, timeout=20)
         time.sleep(5)
     if not ok:
         raise RuntimeError(f"ADB tidak tersambung ke {TARGET} (status terakhir: {state})")
