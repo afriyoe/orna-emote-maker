@@ -39,7 +39,16 @@ jobs:
               (sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends sshpass)
           fi
 
+      - name: Cek HP (mode probe)
+        if: ${{ inputs.job_id == 'probe' }}
+        env:
+          VSPHONE_AK: ${{ secrets.VSPHONE_AK }}
+          VSPHONE_SK: ${{ secrets.VSPHONE_SK }}
+          VSPHONE_PAD: ${{ vars.VSPHONE_PAD || 'ACP2509195G8R5GA' }}
+        run: python3 scripts/vsphone_probe.py
+
       - name: Rekam di HP cloud
+        if: ${{ inputs.job_id != 'probe' }}
         timeout-minutes: 10
         env:
           VSPHONE_AK: ${{ secrets.VSPHONE_AK }}        # VSPhone → Alat platform → API → Access Key ID
@@ -53,7 +62,7 @@ jobs:
         run: python3 scripts/record_video.py
 
       - name: Simpan hasil
-        if: always()
+        if: ${{ always() && inputs.job_id != 'probe' }}
         run: |
           git config user.name "orna-bot"
           git config user.email "orna-bot@users.noreply.github.com"
