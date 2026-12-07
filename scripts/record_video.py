@@ -10,13 +10,18 @@ Variabel lingkungan:
   LOAD_WAIT    detik menunggu game + avatar siap sebelum merekam (default 75)
   JOB_ID       ID job dari dashboard
 """
-import json, os, pathlib, subprocess, sys, time
+import hashlib, json, os, pathlib, re, subprocess, sys, time, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JOB_ID = os.environ["JOB_ID"]
 JOB_FILE = ROOT / "video" / "jobs" / f"{JOB_ID}.json"
 OUT_DIR = ROOT / "video" / "results"
 TARGET = os.environ.get("ADB_TARGET", "").strip()
+# VSPhone OpenAPI (V2 simplified signature)
+VS_AK = os.environ.get("VSPHONE_AK", "").strip()
+VS_SK = os.environ.get("VSPHONE_SK", "").strip()
+VS_PAD = os.environ.get("VSPHONE_PAD", "").strip()
+VS_HOST = os.environ.get("VSPHONE_HOST", "").strip() or "https://api.vsphone.com"
 PLACE_ID = os.environ.get("PLACE_ID", "").strip()
 LOAD_WAIT = int(os.environ.get("LOAD_WAIT") or 75)
 ROBLOX_PKG = "com.roblox.client"
@@ -31,6 +36,41 @@ def adb(*args, check=True, timeout=None):
     return run(["adb", "-s", TARGET, *args], check=check, timeout=timeout)
 
 
+def vs_post(path, body):
+    """POST ke VSPhone OpenAPI dengan tanda tangan V2: sha256(SK + ts + path + body)."""
+    raw = json.dumps(body, separators=(",", ":"))
+    ts = str(int(time.time()))
+    sign = hashlib.sha256((VS_SK + ts + path + raw).encode()).hexdigest()
+    req = urllib.request.Request(VS_HOST + path, data=raw.encode(), method="POST", headers={
+        "X-Access-Key": VS_AK, "X-Timestamp": ts, "X-Sign": sign, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        res = json.loads(r.read().decode())
+    if res.get("code") != 200:
+        raise RuntimeError(f"VSPhone API {path} gagal: {res.get('code')} {res.get('msg')}")
+    return res.get("data")
+
+
+def vsphone_adb_target():
+    """Nyalakan ADB di HP VSPhone, buka SSH tunnel, kembalikan alamat adb lokal."""
+    data = vs_post("/vsphone/api/padApi/adb", {"padCode": VS_PAD, "enable": True})
+    if isinstance(data, list):
+        data = data[0] if data else {}
+    cmd, key = data.get("command", ""), data.get("key", "")
+    if not cmd or not key:
+        raise RuntimeError("VSPhone belum memberi info ADB (HP mati / belum aktif?)")
+    m = re.search(r"(\S+@\S+)\s+-p\s+(\d+)\s+-L\s+(\d+):([^\s]+)", cmd)
+    if not m:
+        raise RuntimeError("Format perintah SSH VSPhone tidak dikenali: " + cmd[:80])
+    user_host, ssh_port, local_port, remote = m.groups()
+    print("Membuka tunnel ADB VSPhone...", flush=True)
+    subprocess.run(["sshpass", "-p", key, "ssh", "-oHostKeyAlgorithms=+ssh-rsa",
+                    "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null",
+                    "-oServerAliveInterval=15", user_host, "-p", ssh_port,
+                    "-L", f"{local_port}:{remote}", "-Nf"], check=True, timeout=60)
+    time.sleep(3)
+    return f"localhost:{local_port}"
+
+
 def set_status(status, extra=None):
     job = json.loads(JOB_FILE.read_text())
     job["status"] = status
@@ -41,8 +81,11 @@ def set_status(status, extra=None):
 
 
 def main():
+    global TARGET
+    if VS_AK and VS_SK and VS_PAD:
+        TARGET = vsphone_adb_target()
     if not TARGET or not PLACE_ID:
-        sys.exit("Secret VMOS_ADB dan ROBLOX_PLACE_ID belum diisi di repo.")
+        sys.exit("Isi secret VSPHONE_AK + VSPHONE_SK (atau VMOS_ADB) di repo.")
     job = json.loads(JOB_FILE.read_text())
     duration = max(5, min(170, int(job.get("duration", 30))))
 

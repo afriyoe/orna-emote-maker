@@ -1,6 +1,6 @@
 name: video
 
-# Dipicu dari dashboard (tab "Video Promo"). Membuka game ORNA di HP cloud (VMOS) lewat ADB,
+# Dipicu dari dashboard (tab "Video Promo"). Membuka game ORNA di HP cloud (VSPhone/VMOS) lewat ADB,
 # merekam layar, mengubah ke 9:16, lalu menyimpan hasil ke video/results/<job>.mp4
 on:
   workflow_dispatch:
@@ -24,10 +24,13 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Pasang adb & ffmpeg
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq android-tools-adb ffmpeg jq
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq android-tools-adb ffmpeg jq sshpass openssh-client
 
       - name: Rekam di HP cloud
         env:
+          VSPHONE_AK: ${{ secrets.VSPHONE_AK }}        # VSPhone → Alat platform → API → Access Key ID
+          VSPHONE_SK: ${{ secrets.VSPHONE_SK }}        # VSPhone → Alat platform → API → Secret Access Key
+          VSPHONE_PAD: ${{ vars.VSPHONE_PAD || 'ACP2509195G8R5GA' }}   # ID HP VSPhone
           ADB_TARGET: ${{ secrets.VMOS_ADB }}          # contoh: 1.2.3.4:5555  (dari panel VMOS)
           ADB_KEY: ${{ secrets.VMOS_ADB_KEY }}         # opsional: isi adbkey kalau HP meminta otorisasi
           PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID || '80381610028330' }}  # ORNA Dance Viral
