@@ -1,6 +1,6 @@
 {
   "id": "20261207212724",
-  "status": "pending",
+  "status": "failed",
   "created": "2026-12-07T21:27:24.141Z",
   "duration": 15,
   "change": true,
@@ -18,5 +18,6 @@
       "gender": "any",
       "account": "headless_m"
     }
-  ]
+  ],
+  "error": "ADB tidak tersambung ke localhost:57457 (status terakhir: error: device offline)"
 }
