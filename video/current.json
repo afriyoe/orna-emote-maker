@@ -1,6 +1,6 @@
 {
   "id": "20261207211547",
-  "status": "pending",
+  "status": "failed",
   "created": "2026-12-07T21:15:47.225Z",
   "duration": 15,
   "change": true,
@@ -18,5 +18,6 @@
       "gender": "any",
       "account": "headless_m"
     }
-  ]
+  ],
+  "error": "HTTP Error 401: Authorization Required"
 }
