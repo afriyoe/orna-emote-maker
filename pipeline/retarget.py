@@ -38,6 +38,7 @@ class Retargeter:
     def __init__(self, arm):
         self.arm = arm; self.pb = arm.pose.bones; self.vl = bpy.context.view_layer
         self.prev_basis: dict[str, Matrix] = {}
+        self.prev_hinge: dict[str, Vector] = {}
 
     def set_abs(self, name, R, loc=None):
         b = self.pb[name]
@@ -91,21 +92,25 @@ class Retargeter:
         M.translation = b.matrix.translation
         b.matrix = M; self.vl.update()
 
-    @staticmethod
-    def hinge_axis(upper: Vector, lower: Vector, default: Vector) -> Vector:
-        """Normal of the bend plane, forced to the anatomical side; blends to `default` when straight."""
+    def hinge_axis(self, key: str, upper: Vector, lower: Vector, default: Vector, body: Matrix, sign: float) -> Vector:
+        """Normal of the elbow/knee bend plane. Its side (`sign`) is decided for the whole clip
+        beforehand (plan_hinge_signs), so limbs never flip. Straight limbs blend to the previous axis."""
+        default = default.normalized()
+        prev_local = self.prev_hinge.get(key)            # relative to the body: no lag during turns
+        prev = (body @ prev_local).normalized() if prev_local is not None else None
+        ref = prev if prev is not None else default
         nb = upper.cross(lower)
         denom = max(upper.length * lower.length, 1e-9)
-        w = min(1.0, nb.length / denom / 0.35)          # sin(bend angle) -> weight
-        if nb.length < 1e-9:
-            return default.normalized()
-        nb = nb.normalized()
-        if nb.dot(default) < 0:
-            nb = -nb
-        v = nb * w + default.normalized() * (1 - w)
-        return v.normalized() if v.length > 1e-9 else default.normalized()
+        w = min(1.0, nb.length / denom / 0.35)            # sin(bend angle) -> confidence
+        v = nb.normalized() * sign * w + ref * (1 - w) if nb.length > 1e-9 else ref.copy()
+        if prev is not None:
+            v = v * 0.75 + prev * 0.25
+        v = v.normalized() if v.length > 1e-9 else default
+        self.prev_hinge[key] = (body.transposed() @ v).normalized()
+        return v
 
-    def pose_frame(self, P, rootx: float, depth: float):
+    def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
+        signs = signs or {}
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
         Lh, Rh, Ls, Rs = P[23], P[24], P[11], P[12]
         spine = (Ls + Rs) / 2 - (Lh + Rh) / 2
@@ -127,13 +132,13 @@ class Retargeter:
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
-            n_arm = self.hinge_axis(up_a, lo_a, chest_x)            # elbows flex forward -> +X at rest
+            n_arm = self.hinge_axis("arm" + side, up_a, lo_a, chest_x, Rc, signs.get("arm" + side, 1.0))            # elbows flex forward -> +X at rest
             self.aim(f"FK_UpperArm.{side}", up_a, n_arm, X)
             self.aim(f"FK_LowerArm.{side}", lo_a, n_arm, X)
-            hand = 0.4 * (P[ix] - P[wr]).normalized() + (P[wr] - P[el]).normalized()  # wrist mostly follows forearm
+            hand = lo_a  # Roblox hands are small blocks: keep the wrist straight (finger landmarks are too noisy)
             self.aim(f"FK_Hand.{side}", hand, n_arm, X)
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
-            n_leg = self.hinge_axis(up_l, lo_l, -pelvis_x)          # knees flex backward -> -X at rest
+            n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
             self.aim(f"FK_UpperLeg.{side}", up_l, n_leg, -X)
             self.aim(f"FK_LowerLeg.{side}", lo_l, n_leg, -X)
             fwd = P[to] - P[he]
@@ -176,12 +181,62 @@ def _reset_pose(arm):
         b.rotation_quaternion = (1, 0, 0, 0); b.scale = (1, 1, 1)
 
 
+LIMBS = {"armL": (11, 13, 15, "arm"), "armR": (12, 14, 16, "arm"),
+         "legL": (23, 25, 27, "leg"), "legR": (24, 26, 28, "leg")}
+
+
+def _np_frame(xv, zv):
+    z = zv / (np.linalg.norm(zv) + 1e-9); x = xv - z * xv.dot(z); x /= (np.linalg.norm(x) + 1e-9)
+    return np.stack([x, np.cross(z, x), z], axis=1)
+
+
+def plan_hinge_signs(W, depthf, keys) -> list[dict]:
+    """Choose, for the whole clip, which side each elbow/knee bends to (Viterbi over 2 states):
+    agree with anatomy when the bend clearly shows it, and avoid flipping between frames."""
+    plans = [dict() for _ in keys]
+    up = np.array([0, 0, 1.0])
+    for key, (a, b, c, kind) in LIMBS.items():
+        nloc, conf, anat = [], [], []
+        for i in keys:
+            P = W[i]; dm = np.array([1, depthf[i], 1])
+            spine = (P[11] + P[12]) / 2 - (P[23] + P[24]) / 2
+            if kind == "arm":
+                body = _np_frame(P[12] - P[11], spine * dm); default = body[:, 0]
+            else:
+                body = _np_frame(P[24] - P[23], spine / (np.linalg.norm(spine) + 1e-9) * 0.3 + up * 0.7); default = -body[:, 0]
+            u, l = (P[b] - P[a]) * dm, (P[c] - P[b]) * dm
+            nb = np.cross(u, l); nl = np.linalg.norm(nb); w = nl / (np.linalg.norm(u) * np.linalg.norm(l) + 1e-9)
+            nb = nb / (nl + 1e-9)
+            nloc.append(body.T @ nb); conf.append(min(1.0, w / 0.35)); anat.append(float(nb.dot(default)))
+        n = len(keys); INF = 1e9
+        cost = np.zeros((n, 2)); back = np.zeros((n, 2), int); states = (1.0, -1.0)
+        def unary(t, s):
+            d = anat[t] * s
+            return (1.5 * conf[t] if d < -0.5 else 0.0)        # clearly against anatomy
+        for s_i, s in enumerate(states):
+            cost[0, s_i] = unary(0, s)
+        for t in range(1, n):
+            for s_i, s in enumerate(states):
+                best, arg = INF, 0
+                for p_i, ps in enumerate(states):
+                    flip = (nloc[t] * s).dot(nloc[t - 1] * ps) < 0
+                    c_ = cost[t - 1, p_i] + (3.0 * min(conf[t], conf[t - 1]) if flip else 0.0)
+                    if c_ < best:
+                        best, arg = c_, p_i
+                cost[t, s_i] = best + unary(t, s); back[t, s_i] = arg
+        s_i = int(np.argmin(cost[-1]))
+        for t in range(n - 1, -1, -1):
+            plans[t][key] = states[s_i]; s_i = back[t, s_i]
+    return plans
+
+
 def _solve(arm, W, rootx, depthf, keys, loop: bool):
     _reset_pose(arm)
     rt = Retargeter(arm)
     poses = []
-    for i in keys:
-        rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]))
+    plans = plan_hinge_signs(W, depthf, keys)
+    for k, i in enumerate(keys):
+        rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
         poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
     if loop and len(poses) > 4:
         # bone twist can drift during turns: blend the last ~0.45 s back to the first pose
