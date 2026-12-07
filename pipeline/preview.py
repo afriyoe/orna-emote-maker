@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 FPS = 30
-W, H = 288, 512
+W, H = 360, 640
 
 
 def render_blender(blend: Path, frames_dir: Path, n: int) -> bool:
@@ -61,7 +61,7 @@ def make_videos(src_video: Path, start_s: float, frames_dir: Path, out_mp4: Path
     if r.returncode != 0:
         raise RuntimeError(f"Gagal membuat video preview: {r.stderr[-400:]}")
     gif = ["ffmpeg", "-v", "error", "-y", "-i", str(out_mp4), "-vf",
-           "fps=12,scale=320:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer",
+           "fps=12,scale=360:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96[p];[s1][p]paletteuse=dither=bayer",
            str(out_gif)]
     r = subprocess.run(gif, capture_output=True, text=True)
     if r.returncode != 0:

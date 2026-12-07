@@ -99,7 +99,7 @@ class Retargeter:
             self.prev_basis[b] = self.pb[b].matrix_basis.copy()
 
 
-SPEED_LIMIT = 0.88   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
+SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
 def _load_rig(rig: Path, action_name: str):
@@ -283,7 +283,7 @@ def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
     checks = {
         "durasi_detik": {"value": round(dur, 2), "limit": "< 10", "ok": dur < 10.0},
         "gerak_tercepat_stud_per_frame": {"value": round(float(speed), 3), "limit": "< 1.0",
-                                          "ok": bool(speed < 1.0), "warn": bool(0.85 <= speed < 1.0)},
+                                          "ok": bool(speed < 1.0), "warn": bool(0.9 <= speed < 1.0)},
         "geser_badan_maks_stud": {"value": round(float(drift), 3), "limit": "sekecil mungkin (< 1.0)",
                                   "ok": bool(drift < 1.0), "warn": bool(0.6 <= drift < 1.0)},
         "sambungan_loop_derajat": {"value": round(seam, 1), "limit": "kecil = loop mulus", "ok": True,

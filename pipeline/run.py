@@ -20,7 +20,8 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import OUTPUT_DIR, RIG_PATH, ROOT, VIDEO_EXTS, SettingsError, load_settings, slugify, write_json  # noqa: E402
+from config import LINK_EXTS, OUTPUT_DIR, RIG_PATH, ROOT, VIDEO_EXTS, SettingsError, load_settings, slugify, write_json  # noqa: E402
+from download import DownloadError, download  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
 
@@ -63,6 +64,7 @@ def write_report(outdir: Path, meta: dict) -> None:
               f"- Diambil dari detik **{seg['start_s']} – {seg['end_s']}** ({seg['mode']})",
               f"- Panjang emote: **{checks['durasi_detik']['value']} detik** ({seg['frames']} frame, 30 fps)",
               f"- Orang yang diambil: **{meta['settings']['orang']}**",
+              *([f"- Sumber: {meta['source_url']}"] if meta.get("source_url") else []),
               f"- Orang terlacak di {meta['tracked_ratio']:.0%} frame video", ""]
     if meta.get("turns_repaired"):
         lines += ["## Putaran yang diperbaiki otomatis", ""]
@@ -103,6 +105,14 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
             "created": dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB"),
             "status": "error"}
     try:
+        if video.suffix.lower() in LINK_EXTS:
+            print(f"::group::0/4 Download video dari link", flush=True)
+            try:
+                video, url = download(video)
+            finally:
+                print("::endgroup::", flush=True)
+            meta["source_url"] = url
+            meta["video"] = str(video.relative_to(ROOT)) if video.is_relative_to(ROOT) else video.name
         st = load_settings(video, overrides)
         meta["settings"] = dict(st.__dict__)
         step("1/4 Melacak pose dari video",
@@ -126,7 +136,7 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
         if outdir.exists():
             shutil.rmtree(outdir)
         shutil.copytree(tmp_out, outdir)
-    except (StepError, SettingsError) as e:
+    except (StepError, SettingsError, DownloadError) as e:
         meta["error"] = str(e)
     except Exception as e:  # unexpected: keep a short message, full trace in the log
         traceback.print_exc()
@@ -164,7 +174,7 @@ def main(argv=None):
     results = []
     for v in videos:
         v = v.resolve()
-        if not v.exists() or v.suffix.lower() not in VIDEO_EXTS:
+        if not v.exists() or v.suffix.lower() not in VIDEO_EXTS | LINK_EXTS:
             print(f"Lewati {v.name}: bukan file video yang didukung")
             continue
         print(f"=== Memproses {v.name} ===", flush=True)

@@ -20,10 +20,16 @@ file `.rbxanim` siap impor ke Roblox Studio, file `.blend`, video preview, dan l
 
 ## 🚀 Cara pakai (dari HP atau komputer)
 
-### 1. Upload video
-1. Buka folder **`input/`** di repo ini.
-2. Klik **Add file → Upload files**, pilih video (mp4/mov/webm, maksimal **25 MB** lewat web).
+### 1. Upload video atau link TikTok
+Paling mudah lewat **dashboard: https://afriyoe.github.io/orna-emote/** (upload file atau tempel link TikTok).
+
+Atau langsung di repo ini:
+1. Buka folder **`input/`**.
+2. **File video:** klik **Add file → Upload files**, pilih video (mp4/mov/webm, maksimal **25 MB** lewat web).
+   **Link TikTok:** klik **Add file → Create new file**, beri nama `namaemote.url`, isi dengan link TikTok-nya.
 3. Klik **Commit changes**.
+
+Video dari link di-download otomatis (yt-dlp) dan disimpan sebagai `input/namaemote.mp4`.
 
 Proses otomatis langsung jalan (±5–10 menit). Lihat progresnya di tab **Actions**.
 
@@ -34,7 +40,7 @@ Setelah selesai, tabel **Dashboard emote** di atas terisi otomatis. Setiap emote
 |---|---|
 | `ORNA_<nama>.rbxanim` | **Diimpor ke Roblox Studio** (yang utama) |
 | `ORNA_<nama>.blend` | Opsional, untuk diedit di Blender 5.2 |
-| `preview.mp4` / `preview.gif` | Perbandingan video asli vs rig |
+| `preview.mp4` / `preview.gif` | Perbandingan video asli vs rig bertekstur FRONT/BACK/R/L (warna) |
 | `LAPORAN.md` | Bagian video yang diambil, putaran yang diperbaiki, hasil validasi |
 
 Klik nama file lalu tombol **Download** (ikon ⬇️) di kanan atas.
@@ -93,6 +99,7 @@ menjadi putaran badan yang mulus.
 - Pakai koreografi sendiri atau yang sudah dimodifikasi kalau emote akan **dijual** (hindari masalah hak cipta).
 
 ## 🧩 Cara kerja (teknis)
+0. `download.py` – kalau sumbernya link (`.url`), video di-download dengan yt-dlp.
 1. `track.py` – MediaPipe Pose Landmarker (model heavy) melacak 33 titik tubuh 3D satu orang.
 2. `clean.py` – isi frame hilang, perbaiki kiri-kanan tertukar, rekonstruksi putaran, pilih bagian, loop.
 3. `retarget.py` – Blender 5.2.1 (bpy) memasang gerakan ke kontrol FK rig ORNA, membatasi kecepatan,

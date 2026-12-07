@@ -1,4 +1,8 @@
-"""Render the animated rig to PNG frames with Blender Workbench (runs as its own process)."""
+"""Render the animated rig to PNG frames with Blender Workbench (runs as its own process).
+
+Uses the rig's own test texture (FRONT / BACK / R / L / F ... in colours) so it is easy to see
+which side of the body faces the camera, on a dark background with a floor and soft shadow.
+"""
 from __future__ import annotations
 
 import argparse
@@ -9,32 +13,56 @@ from pathlib import Path
 import bpy
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("blend", type=Path)
-    ap.add_argument("outdir", type=Path)
-    ap.add_argument("--width", type=int, default=288)
-    ap.add_argument("--height", type=int, default=512)
-    a = ap.parse_args(argv)
-    a.outdir.mkdir(parents=True, exist_ok=True)
-    bpy.ops.wm.open_mainfile(filepath=str(a.blend))
+def setup_scene(width: int, height: int):
     sc = bpy.context.scene
     for o in bpy.data.objects:
         if o.name.startswith("WGT") or o.type == "ARMATURE":
             o.hide_render = True
+    # camera: front view, character fills ~60% of the frame height
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     sc.collection.objects.link(cam)
-    cam.location = (0, 16, 3)
+    cam.location = (0, 15.0, 3.0)
     cam.rotation_euler = (math.radians(90), 0, math.radians(180))
-    cam.data.lens = 40
+    cam.data.lens = 50
     sc.camera = cam
+    # floor with a soft colour
+    bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
+    floor = bpy.context.active_object
+    floor.name = "PreviewFloor"
+    mat = bpy.data.materials.new("PreviewFloorMat")
+    mat.diffuse_color = (0.16, 0.17, 0.2, 1.0)
+    floor.data.materials.append(mat)
+    # workbench look
     sc.render.engine = "BLENDER_WORKBENCH"
-    sc.render.resolution_x = a.width; sc.render.resolution_y = a.height
+    sc.render.resolution_x = width; sc.render.resolution_y = height
     sc.render.resolution_percentage = 100
     sc.render.film_transparent = False
-    sc.display.shading.light = "STUDIO"
-    sc.display.shading.color_type = "MATERIAL"
+    sh = sc.display.shading
+    sh.light = "STUDIO"
+    sh.color_type = "TEXTURE"          # show the FRONT/BACK/R/L texture
+    try:
+        sh.show_shadows = True
+        sh.shadow_intensity = 0.35
+        sh.show_cavity = True
+    except AttributeError:
+        pass
+    if sc.world is None:
+        sc.world = bpy.data.worlds.new("PreviewWorld")
+    sc.world.color = (0.055, 0.06, 0.075)
     sc.render.image_settings.file_format = "PNG"
+    return sc
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("blend", type=Path)
+    ap.add_argument("outdir", type=Path)
+    ap.add_argument("--width", type=int, default=360)
+    ap.add_argument("--height", type=int, default=640)
+    a = ap.parse_args(argv)
+    a.outdir.mkdir(parents=True, exist_ok=True)
+    bpy.ops.wm.open_mainfile(filepath=str(a.blend))
+    sc = setup_scene(a.width, a.height)
     for f in range(sc.frame_start, sc.frame_end + 1):
         sc.frame_set(f)
         sc.render.filepath = str(a.outdir / f"r_{f:04d}.png")

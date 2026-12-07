@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - "input/**"
+      - "!input/**/*.md"
   workflow_dispatch:
     inputs:
       video:
@@ -129,7 +130,7 @@ jobs:
         run: |
           git config user.name "orna-emote-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add output README.md
+          git add output README.md input
           if git diff --cached --quiet; then
             echo "Tidak ada perubahan untuk disimpan."
             exit 0

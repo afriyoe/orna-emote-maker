@@ -7,3 +7,4 @@
 | MediaPipe Pose Landmarker (Google) | Melacak pose dari video | Apache-2.0 | Model di-download saat workflow berjalan. |
 | Blender `bpy` 5.2.1 | Retarget, render, simpan `.blend` | GPL-2.0-or-later | Diinstal dari PyPI. |
 | FFmpeg | Olah video & preview | LGPL/GPL | Diinstal dari Ubuntu. |
+| yt-dlp | Download video dari link TikTok | Unlicense | Diinstal dari PyPI saat workflow berjalan. |

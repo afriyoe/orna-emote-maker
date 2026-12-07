@@ -13,6 +13,7 @@ RIG_PATH = ROOT / "rig" / "ORNA_R15_Rig.blend"
 OUTPUT_DIR = ROOT / "output"
 INPUT_DIR = ROOT / "input"
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
+LINK_EXTS = {".url", ".link"}          # text file containing a TikTok (or other) video link
 
 FPS = 30                 # output animation fps (Roblox-friendly)
 MAX_DURATION = 9.9       # Roblox emotes must be < 10 s

@@ -7,20 +7,25 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import INPUT_DIR, OUTPUT_DIR, ROOT, VIDEO_EXTS, slugify  # noqa: E402
+from config import INPUT_DIR, LINK_EXTS, OUTPUT_DIR, ROOT, VIDEO_EXTS, slugify  # noqa: E402
 
 ZERO = "0" * 40
 
 
 def all_videos() -> list[Path]:
-    return sorted(p for p in INPUT_DIR.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+    """Every source in input/: video files, plus link files that have no downloaded video yet."""
+    vids = [p for p in INPUT_DIR.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS]
+    stems = {v.stem for v in vids}
+    links = [p for p in INPUT_DIR.iterdir() if p.is_file() and p.suffix.lower() in LINK_EXTS and p.stem not in stems]
+    return sorted(vids + links)
 
 
 def video_for(path: Path) -> Path | None:
-    if path.suffix.lower() in VIDEO_EXTS:
+    suf = path.suffix.lower()
+    if suf in VIDEO_EXTS or suf in LINK_EXTS:
         return path if path.exists() else None
-    if path.suffix.lower() in (".yml", ".yaml"):
-        for ext in VIDEO_EXTS:
+    if suf in (".yml", ".yaml"):
+        for ext in sorted(VIDEO_EXTS) + sorted(LINK_EXTS):
             for cand in (path.with_suffix(ext), path.with_suffix(ext.upper())):
                 if cand.exists():
                     return cand
