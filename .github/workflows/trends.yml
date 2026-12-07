@@ -1,0 +1,89 @@
+name: Cari Trend Dance
+
+# Link kandidat masuk ke trends/kandidat/*.txt (dikumpulkan tiap pagi dari halaman hashtag TikTok
+# di browser pemilik, atau ditempel di dashboard). Workflow ini membaca detail tiap link (sound, view,
+# tanggal), mengecek badan terlihat jelas, lalu menyimpan 5 trend ke trends/latest.json untuk dashboard.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "trends/kandidat/**"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: orna-trend-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  MODEL_URL: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task
+
+jobs:
+  trend:
+    name: Pilih trend
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Ambil isi repo
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install paket sistem (OpenGL untuk MediaPipe)
+        timeout-minutes: 15
+        run: |
+          for i in 1 2 3; do
+            if timeout 240 sudo apt-get update -qq -o Acquire::Retries=3 -o Acquire::http::Timeout=30 && \
+               timeout 300 sudo apt-get install -y -qq -o Acquire::Retries=3 libegl1 libgl1 libgles2 >/dev/null; then
+              exit 0
+            fi
+            echo "apt gagal/lambat, coba lagi ($i)"; sleep 15
+          done
+          exit 1
+
+      - name: Cache model pose
+        uses: actions/cache@v4
+        with:
+          path: .cache/pose_landmarker_heavy.task
+          key: orna-pose-model-v1
+
+      - name: Download model pose (kalau belum ada di cache)
+        run: |
+          mkdir -p .cache
+          [ -s .cache/pose_landmarker_heavy.task ] || curl -fsSL --retry 5 --retry-delay 5 -o .cache/pose_landmarker_heavy.task "$MODEL_URL"
+
+      - name: Install library Python
+        run: pip install -q mediapipe==0.10.32 opencv-python-headless==5.0.0.93 numpy==2.5.3 PyYAML==6.0.3 "yt-dlp[default,curl-cffi]"
+
+      - name: Pilih trend dari link kandidat
+        id: pilih
+        continue-on-error: true
+        run: python pipeline/trends.py
+
+      - name: Simpan daftar trend ke repo
+        if: always()
+        run: |
+          git config user.name "orna-emote-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A trends
+          if git diff --cached --quiet; then echo "Tidak ada perubahan."; exit 0; fi
+          git commit -m "Trend dance $(TZ=Asia/Jakarta date +%Y-%m-%d)"
+          for i in 1 2 3 4 5; do
+            if git push; then exit 0; fi
+            echo "Push ditolak, sinkron ulang ($i)..."
+            git pull --rebase --strategy-option=theirs || true
+            sleep $((i * 5))
+          done
+          echo "::error::Gagal menyimpan trend ke repo"; exit 1
+
+      - name: Tandai gagal kalau tidak ada trend yang lolos
+        if: steps.pilih.outcome == 'failure'
+        run: |
+          echo "::error::Tidak ada video yang lolos syarat (badan terlihat jelas, sound baru, umur <= batas). Tambah link kandidat lalu coba lagi."
+          exit 1
