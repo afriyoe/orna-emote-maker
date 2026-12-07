@@ -90,22 +90,31 @@ def vsphone_adb_target():
     cmd, key = data.get("command", ""), data.get("key", "")
     if not cmd or not key:
         raise RuntimeError("VSPhone belum memberi info ADB (HP mati / belum aktif?)")
-    m = re.search(r"(\S+@\S+)\s+-p\s+(\d+)\s+-L\s+(\d+):([^\s]+)", cmd)
-    if not m:
-        raise RuntimeError("Format perintah SSH VSPhone tidak dikenali: " + cmd[:80])
-    user_host, ssh_port, local_port, remote = m.groups()
-    # kalau VSPhone memberi port "adb connect localhost:PORT", pakai port itu untuk tunnel
-    pm = re.search(r"localhost:(\d+)", data.get("adb", "") or "")
-    if pm:
-        local_port = pm.group(1)
-    print(f"ADB VSPhone: tunnel ke {remote} lewat port lokal {local_port}", flush=True)
+    adb_hint = data.get("adb", "") or ""
+    print("Info ADB VSPhone -> command:", cmd, "| adb:", adb_hint, "| berlaku s/d:", data.get("expireTime"), flush=True)
+    # jalankan perintah SSH persis seperti yang diberikan VSPhone (password = key)
+    import shlex
+    parts = shlex.split(cmd)
+    if not parts or parts[0] != "ssh":
+        raise RuntimeError("Format perintah SSH VSPhone tidak dikenali")
+    ssh_cmd = ["sshpass", "-p", key, "ssh", "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null",
+               "-oServerAliveInterval=15"] + parts[1:]
+    # kalau port di "adb connect" beda dengan port -L, teruskan juga port itu ke tujuan yang sama
+    hm = re.search(r"(?:localhost|127\.0\.0\.1):(\d+)", adb_hint)
+    if "-L" in parts and hm:
+        spec = parts[parts.index("-L") + 1].split(":")
+        if len(spec) >= 3 and spec[-3] != hm.group(1):
+            ssh_cmd[-1:-1] = ["-L", f"{hm.group(1)}:{spec[-2]}:{spec[-1]}"]
     print("Membuka tunnel ADB VSPhone...", flush=True)
-    subprocess.run(["sshpass", "-p", key, "ssh", "-oHostKeyAlgorithms=+ssh-rsa",
-                    "-oStrictHostKeyChecking=no", "-oUserKnownHostsFile=/dev/null",
-                    "-oServerAliveInterval=15", user_host, "-p", ssh_port,
-                    "-L", f"{local_port}:{remote}", "-Nf"], check=True, timeout=60)
+    subprocess.run(ssh_cmd, check=True, timeout=60)
     time.sleep(3)
-    return f"localhost:{local_port}"
+    pm = re.search(r"((?:localhost|127\.0\.0\.1):\d+)", adb_hint)
+    if pm:
+        return pm.group(1)
+    lm = re.search(r"-L\s+(?:[\w.]+:)?(\d+):", cmd)
+    if not lm:
+        raise RuntimeError("Tidak menemukan port ADB lokal dari info VSPhone")
+    return f"localhost:{lm.group(1)}"
 
 
 def set_status(status, extra=None):
