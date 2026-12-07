@@ -8,3 +8,4 @@
 | Blender `bpy` 5.2.1 | Retarget, render, simpan `.blend` | GPL-2.0-or-later | Diinstal dari PyPI. |
 | FFmpeg | Olah video & preview | LGPL/GPL | Diinstal dari Ubuntu. |
 | yt-dlp | Download video dari link TikTok | Unlicense | Diinstal dari PyPI saat workflow berjalan. |
+| Font Alfa Slab One & Inter (Google Fonts) | Teks video promo | SIL Open Font License 1.1 | File di `assets/fonts/` beserta lisensinya. |

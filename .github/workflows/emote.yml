@@ -121,6 +121,16 @@ jobs:
           INPUT_LOOP: ${{ inputs.loop }}
         run: python pipeline/run.py --list .work/videos.txt --from-env
 
+      - name: Perbarui video promo (untuk emote yang punya folder promo/)
+        if: steps.find.outputs.count != '0'
+        continue-on-error: true
+        run: |
+          todo=""
+          for n in ${{ steps.find.outputs.names }}; do
+            if [ -d "promo/$n" ] && [ -f "output/$n/meta.json" ]; then todo="$todo $n"; fi
+          done
+          if [ -n "$todo" ]; then python pipeline/promo.py $todo; else echo "Tidak ada promo untuk diperbarui."; fi
+
       - name: Perbarui dashboard
         if: steps.find.outputs.count != '0'
         run: python pipeline/dashboard.py ${{ steps.find.outputs.names }}

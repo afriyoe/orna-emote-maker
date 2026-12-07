@@ -13,7 +13,7 @@ from pathlib import Path
 import bpy
 
 
-def setup_scene(width: int, height: int):
+def setup_scene(width: int, height: int, angle: float = 0.0, transparent: bool = False, tight: bool = False):
     sc = bpy.context.scene
     for o in bpy.data.objects:
         if o.name.startswith("WGT") or o.type == "ARMATURE":
@@ -21,22 +21,25 @@ def setup_scene(width: int, height: int):
     # camera: front view, character fills ~60% of the frame height
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     sc.collection.objects.link(cam)
-    cam.location = (0, 15.0, 3.0)
-    cam.rotation_euler = (math.radians(90), 0, math.radians(180))
+    dist, cz = (14.5, 2.65) if tight else (15.0, 3.0)
+    a = math.radians(angle)                      # 0 = front, 180 = back, around the character
+    cam.location = (dist * math.sin(a), dist * math.cos(a), cz)
+    cam.rotation_euler = (math.radians(90), 0, math.radians(180) - a)
     cam.data.lens = 50
+    cam.data.sensor_fit = "VERTICAL"
     sc.camera = cam
-    # floor with a soft colour
-    bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
-    floor = bpy.context.active_object
-    floor.name = "PreviewFloor"
-    mat = bpy.data.materials.new("PreviewFloorMat")
-    mat.diffuse_color = (0.16, 0.17, 0.2, 1.0)
-    floor.data.materials.append(mat)
+    if not transparent:  # floor with a soft colour
+        bpy.ops.mesh.primitive_plane_add(size=40, location=(0, 0, 0))
+        floor = bpy.context.active_object
+        floor.name = "PreviewFloor"
+        mat = bpy.data.materials.new("PreviewFloorMat")
+        mat.diffuse_color = (0.16, 0.17, 0.2, 1.0)
+        floor.data.materials.append(mat)
     # workbench look
     sc.render.engine = "BLENDER_WORKBENCH"
     sc.render.resolution_x = width; sc.render.resolution_y = height
     sc.render.resolution_percentage = 100
-    sc.render.film_transparent = False
+    sc.render.film_transparent = transparent
     sh = sc.display.shading
     sh.light = "STUDIO"
     sh.color_type = "TEXTURE"          # show the FRONT/BACK/R/L texture
@@ -50,6 +53,7 @@ def setup_scene(width: int, height: int):
         sc.world = bpy.data.worlds.new("PreviewWorld")
     sc.world.color = (0.055, 0.06, 0.075)
     sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.color_mode = "RGBA" if transparent else "RGB"
     return sc
 
 
@@ -59,10 +63,13 @@ def main(argv=None):
     ap.add_argument("outdir", type=Path)
     ap.add_argument("--width", type=int, default=360)
     ap.add_argument("--height", type=int, default=640)
+    ap.add_argument("--angle", type=float, default=0.0, help="camera angle around the character, 0 = front")
+    ap.add_argument("--transparent", action="store_true")
+    ap.add_argument("--tight", action="store_true", help="closer framing (promo video)")
     a = ap.parse_args(argv)
     a.outdir.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=str(a.blend))
-    sc = setup_scene(a.width, a.height)
+    sc = setup_scene(a.width, a.height, a.angle, a.transparent, a.tight)
     for f in range(sc.frame_start, sc.frame_end + 1):
         sc.frame_set(f)
         sc.render.filepath = str(a.outdir / f"r_{f:04d}.png")

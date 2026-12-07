@@ -56,6 +56,24 @@ Klik nama file lalu tombol **Download** (ikon ⬇️) di kanan atas.
 
 ---
 
+## 🎬 Video promo TikTok
+
+Dari dashboard: kartu emote → **🎬 Promo** → isi judul, upload 1–4 screenshot produk → **Buat video promo**.
+Hasilnya `output/<nama>/promo_tiktok.mp4` (1080×1920): judul **NEW EMOTE**, kartu toko (logo + nama),
+video asli, screenshot produk, dan 3 karakter ORNA menari (depan, belakang, depan).
+
+- Logo, nama toko, teks "By" dan username diatur sekali di dashboard → **Setelan → Brand toko**
+  (tersimpan di `brand/brand.yml` dan `brand/logo.png`).
+- Manual di repo: taruh gambar di `promo/<nama_emote>/` dan file `promo/<nama_emote>/promo.yml`:
+  ```yaml
+  judul_atas: NEW EMOTE
+  judul: ORNA Spin Dance
+  audio: true      # pakai audio dari video asli
+  ```
+- Kalau emote diproses ulang, video promonya ikut dibuat ulang otomatis.
+
+---
+
 ## ⚙️ Pengaturan
 
 Default ada di [`settings.yml`](settings.yml). Untuk satu video tertentu, buat file **dengan nama sama**
