@@ -1,0 +1,78 @@
+"""Decide which videos in input/ the workflow should process. Writes .work/videos.txt."""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import INPUT_DIR, OUTPUT_DIR, ROOT, VIDEO_EXTS, slugify  # noqa: E402
+
+ZERO = "0" * 40
+
+
+def all_videos() -> list[Path]:
+    return sorted(p for p in INPUT_DIR.iterdir() if p.is_file() and p.suffix.lower() in VIDEO_EXTS)
+
+
+def video_for(path: Path) -> Path | None:
+    if path.suffix.lower() in VIDEO_EXTS:
+        return path if path.exists() else None
+    if path.suffix.lower() in (".yml", ".yaml"):
+        for ext in VIDEO_EXTS:
+            for cand in (path.with_suffix(ext), path.with_suffix(ext.upper())):
+                if cand.exists():
+                    return cand
+    return None
+
+
+def changed_in_push(before: str, after: str) -> list[Path]:
+    if not before or before == ZERO:
+        return [v for v in all_videos() if not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists()]
+    r = subprocess.run(["git", "diff", "--name-only", "--diff-filter=AMR", before, after, "--", "input/"],
+                       capture_output=True, text=True, cwd=ROOT)
+    if r.returncode != 0:
+        print("git diff gagal, proses video yang belum punya hasil:", r.stderr)
+        return [v for v in all_videos() if not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists()]
+    vids = []
+    for line in r.stdout.splitlines():
+        v = video_for(ROOT / line.strip())
+        if v and v not in vids:
+            vids.append(v)
+    return vids
+
+
+def main() -> int:
+    event = os.environ.get("EVENT_NAME", "")
+    vids: list[Path]
+    if event == "workflow_dispatch":
+        name = os.environ.get("INPUT_VIDEO", "").strip()
+        if os.environ.get("INPUT_ULANG_SEMUA", "false") == "true":
+            vids = all_videos()
+        elif name:
+            p = INPUT_DIR / Path(name).name
+            if not p.exists():
+                matches = [v for v in all_videos() if v.stem == Path(name).stem]
+                if not matches:
+                    print(f"::error::Video '{name}' tidak ditemukan di folder input/")
+                    return 1
+                p = matches[0]
+            vids = [p]
+        else:
+            vids = [v for v in all_videos() if not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists()]
+    else:
+        vids = changed_in_push(os.environ.get("BEFORE_SHA", ""), os.environ.get("AFTER_SHA", "HEAD"))
+    work = ROOT / ".work"; work.mkdir(exist_ok=True)
+    (work / "videos.txt").write_text("\n".join(str(v) for v in vids), encoding="utf-8")
+    names = " ".join(slugify(v.stem) for v in vids)
+    out = os.environ.get("GITHUB_OUTPUT")
+    if out:
+        with open(out, "a", encoding="utf-8") as f:
+            f.write(f"count={len(vids)}\nnames={names}\n")
+    print(f"{len(vids)} video akan diproses: {', '.join(v.name for v in vids) or '-'}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

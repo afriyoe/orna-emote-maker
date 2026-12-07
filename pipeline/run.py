@@ -1,0 +1,178 @@
+"""Run the whole pipeline for one or more videos.
+
+  python pipeline/run.py input/dance.mp4 [--orang kanan --mulai 14.5 ...]
+
+Each video gets output/<name>/ with:
+  ORNA_<name>.rbxanim   -> import in Roblox Studio (RBXMonkey plugin > Import from File)
+  ORNA_<name>.blend     -> optional, to edit in Blender
+  preview.mp4 / preview.gif, LAPORAN.md, meta.json
+"""
+from __future__ import annotations
+
+import argparse
+import datetime as dt
+import json
+import shutil
+import subprocess
+import sys
+import time
+import traceback
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import OUTPUT_DIR, RIG_PATH, ROOT, VIDEO_EXTS, SettingsError, load_settings, slugify, write_json  # noqa: E402
+
+HERE = Path(__file__).resolve().parent
+
+
+class StepError(RuntimeError):
+    pass
+
+
+def step(name: str, args: list[str]) -> str:
+    print(f"::group::{name}", flush=True)
+    t = time.time()
+    r = subprocess.run([sys.executable, *args], capture_output=True, text=True)
+    out = (r.stdout or "") + (r.stderr or "")
+    print(out[-4000:])
+    print(f"({time.time() - t:.0f} s)\n::endgroup::", flush=True)
+    if r.returncode != 0:
+        msg = ""
+        for line in reversed(out.strip().splitlines()):
+            if "Error" in line or "error" in line:
+                msg = line.split("Error:", 1)[-1].strip() or line.strip()
+                break
+        raise StepError(f"{name} gagal: {msg or 'lihat log Actions'}")
+    return r.stdout
+
+
+def write_report(outdir: Path, meta: dict) -> None:
+    name = meta["name"]
+    lines = [f"# Laporan emote: {name}", ""]
+    if meta["status"] != "ok":
+        lines += [f"**Status: GAGAL** ❌", "", f"Pesan: {meta.get('error', '-')}", "",
+                  "Coba cek: seluruh badan terlihat di video, pilihan `orang` sudah benar, "
+                  "dan `mulai` tidak melewati panjang video."]
+        (outdir / "LAPORAN.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return
+    seg = meta["segment"]; checks = meta["validation"]["checks"]
+    ok_all = all(c["ok"] for c in checks.values())
+    lines += [f"**Status: {'SIAP UPLOAD ✅' if ok_all else 'PERLU DICEK ⚠️'}**", "",
+              f"![preview](preview.gif)", "",
+              "## Bagian video", "",
+              f"- Diambil dari detik **{seg['start_s']} – {seg['end_s']}** ({seg['mode']})",
+              f"- Panjang emote: **{checks['durasi_detik']['value']} detik** ({seg['frames']} frame, 30 fps)",
+              f"- Orang yang diambil: **{meta['settings']['orang']}**",
+              f"- Orang terlacak di {meta['tracked_ratio']:.0%} frame video", ""]
+    if meta.get("turns_repaired"):
+        lines += ["## Putaran yang diperbaiki otomatis", ""]
+        for t in meta["turns_repaired"]:
+            kind = "putaran penuh" if t["spin"] else "belokan cepat"
+            lines.append(f"- Detik {t['start_s']}–{t['end_s']}: {kind} ({t['turn_deg']}°)")
+        lines.append("")
+    lines += ["## Validasi emote Roblox", "", "| Cek | Nilai | Batas | Hasil |", "|---|---|---|---|"]
+    label = {"durasi_detik": "Durasi (detik)", "gerak_tercepat_stud_per_frame": "Gerak tercepat (stud/frame)",
+             "geser_badan_maks_stud": "Geser badan maks (stud)", "sambungan_loop_derajat": "Sambungan loop (°)"}
+    for k, c in checks.items():
+        res = "❌" if not c["ok"] else ("⚠️" if c.get("warn") else "✅")
+        lines.append(f"| {label.get(k, k)} | {c['value']} | {c['limit']} | {res} |")
+    lines += ["", "## File", "",
+              f"- [`ORNA_{name}.rbxanim`](ORNA_{name}.rbxanim) – impor di Roblox Studio",
+              f"- [`ORNA_{name}.blend`](ORNA_{name}.blend) – opsional, untuk diedit di Blender",
+              "- [`preview.mp4`](preview.mp4) – video perbandingan", "",
+              "## Langkah di Roblox Studio", "",
+              "1. Masukkan rig: **Avatar → Karakter → R15 → Block Avatar**.",
+              "2. Plugin **RBXMonkey** → klik Rig → **Import Animation from File(s)** → pilih file `.rbxanim`.",
+              "3. **Avatar → Editor Klip** → ikon **Editor Kurva** di samping waktu → **Konfirmasi**.",
+              "4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → "
+              "**Tipe Animasi: Emote** → **Simpan**.",
+              "5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → "
+              "**Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.", "",
+              f"_Dibuat {meta['created']} · Blender {meta['validation'].get('blender', '?')}_"]
+    (outdir / "LAPORAN.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
+    name = slugify(video.stem)
+    outdir = OUTPUT_DIR / name
+    work = ROOT / ".work" / name
+    if work.exists():
+        shutil.rmtree(work)
+    work.mkdir(parents=True)
+    meta = {"name": name, "video": str(video.relative_to(ROOT)) if video.is_relative_to(ROOT) else video.name,
+            "created": dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB"),
+            "status": "error"}
+    try:
+        st = load_settings(video, overrides)
+        meta["settings"] = dict(st.__dict__)
+        step("1/4 Melacak pose dari video",
+             [str(HERE / "track.py"), str(video), "--model", str(model), "--person", st.orang, "--workdir", str(work)])
+        step("2/4 Membersihkan gerakan & memilih bagian",
+             [str(HERE / "clean.py"), str(work / "pose.npz"), str(video), "--out", str(work / "motion.npz"),
+              "--meta", str(work / "clean.json"), "--overrides", json.dumps(overrides)])
+        meta.update(json.loads((work / "clean.json").read_text()))
+        tmp_out = work / "out"
+        step("3/4 Memasang gerakan ke rig ORNA & bake .rbxanim",
+             [str(HERE / "retarget.py"), "--rig", str(RIG_PATH), "--motion", str(work / "motion.npz"),
+              "--addon", str(addon), "--outdir", str(tmp_out), "--workdir", str(work), "--name", name])
+        meta["validation"] = json.loads((work / "validation.json").read_text())
+        seg = meta["segment"]
+        step("4/4 Membuat preview",
+             [str(HERE / "preview.py"), "--blend", str(tmp_out / f"ORNA_{name}.blend"),
+              "--joints", str(work / "joints.npz"), "--video", str(work / "normalized.mp4"),
+              "--start", str(seg["start_s"]), "--frames", str(seg["frames"]), "--workdir", str(work),
+              "--mp4", str(tmp_out / "preview.mp4"), "--gif", str(tmp_out / "preview.gif")])
+        meta["status"] = "ok"
+        if outdir.exists():
+            shutil.rmtree(outdir)
+        shutil.copytree(tmp_out, outdir)
+    except (StepError, SettingsError) as e:
+        meta["error"] = str(e)
+    except Exception as e:  # unexpected: keep a short message, full trace in the log
+        traceback.print_exc()
+        meta["error"] = f"Kesalahan tak terduga: {e}"
+    outdir.mkdir(parents=True, exist_ok=True)
+    write_json(outdir / "meta.json", meta)
+    write_report(outdir, meta)
+    return meta
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("videos", nargs="*", type=Path)
+    ap.add_argument("--list", type=Path, help="file with one video path per line")
+    ap.add_argument("--from-env", action="store_true", help="read overrides from INPUT_* env (workflow)")
+    ap.add_argument("--model", type=Path, default=ROOT / ".cache" / "pose_landmarker_heavy.task")
+    ap.add_argument("--addon", type=Path, default=ROOT / ".cache" / "Blender-Animations-Plugin")
+    for k in ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman"):
+        ap.add_argument(f"--{k}", default=None)
+    a = ap.parse_args(argv)
+    keys = ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman")
+    overrides = {k: getattr(a, k) for k in keys}
+    if a.from_env:
+        import os
+        for k in keys:
+            v = os.environ.get(f"INPUT_{k.upper()}", "").strip()
+            if v and v.lower() not in ("ikuti pengaturan", "default", "-"):
+                overrides[k] = v
+    videos = list(a.videos)
+    if a.list and a.list.exists():
+        videos += [Path(line) for line in a.list.read_text(encoding="utf-8").splitlines() if line.strip()]
+    if not videos:
+        print("Tidak ada video untuk diproses.")
+        return 0
+    results = []
+    for v in videos:
+        v = v.resolve()
+        if not v.exists() or v.suffix.lower() not in VIDEO_EXTS:
+            print(f"Lewati {v.name}: bukan file video yang didukung")
+            continue
+        print(f"=== Memproses {v.name} ===", flush=True)
+        results.append(process(v, overrides, a.model.resolve(), a.addon.resolve()))
+    for m in results:
+        print(f"{m['name']}: {m['status']} {m.get('error', '')}")
+    return 0 if results and all(m["status"] == "ok" for m in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

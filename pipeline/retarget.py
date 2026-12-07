@@ -1,0 +1,322 @@
+"""Step 3 (Blender / bpy): put the cleaned motion on the ORNA R15 rig, bake .rbxanim, validate.
+
+Writes: ORNA_<name>.blend, ORNA_<name>.rbxanim, validation.json, joints.npz (for previews).
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import sys
+import zlib
+from pathlib import Path
+
+import numpy as np
+
+import bpy
+from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from config import ARMATURE_NAME, FPS  # noqa: E402
+
+FK = ["TORSO", "UpTorso", "LowTorso", "HEAD",
+      "FK_UpperArm.L", "FK_LowerArm.L", "FK_Hand.L", "FK_UpperArm.R", "FK_LowerArm.R", "FK_Hand.R",
+      "FK_UpperLeg.L", "FK_LowerLeg.L", "FK_Foot.L", "FK_UpperLeg.R", "FK_LowerLeg.R", "FK_Foot.R"]
+SWITCHES = ("ARM_IK_FK.L", "ARM_IK_FK.R", "LEG_IK_FK.L", "LEG_IK_FK.R")
+CHECK_PARTS = ["Head", "UpperTorso", "LowerTorso", "LeftHand", "RightHand", "LeftFoot", "RightFoot",
+               "LeftLowerArm", "RightLowerArm", "LeftLowerLeg", "RightLowerLeg"]
+UP = Vector((0, 0, 1))
+REST_FOOT_Z = 0.05
+
+
+def frame(xv: Vector, zv: Vector) -> Matrix:
+    z = zv.normalized(); x = (xv - z * xv.dot(z)).normalized(); y = z.cross(x)
+    return Matrix((x, y, z)).transposed()
+
+
+class Retargeter:
+    def __init__(self, arm):
+        self.arm = arm; self.pb = arm.pose.bones; self.vl = bpy.context.view_layer
+        self.prev_basis: dict[str, Matrix] = {}
+
+    def set_abs(self, name, R, loc=None):
+        b = self.pb[name]
+        M = R.to_4x4() @ b.bone.matrix_local
+        M.translation = loc if loc is not None else b.matrix.translation
+        b.matrix = M; self.vl.update()
+
+    def swing(self, name, target: Vector):
+        b = self.pb[name]
+        if name in self.prev_basis:  # start from last frame's pose -> no twist/flip jumps
+            b.matrix_basis = self.prev_basis[name]; self.vl.update()
+        if target.length < 1e-6:
+            return
+        M = b.matrix.copy()
+        q = M.col[1].to_3d().normalized().rotation_difference(target.normalized())
+        nm = (q.to_matrix() @ M.to_3x3().normalized()).to_4x4(); nm.translation = M.translation
+        b.matrix = nm; self.vl.update()
+
+    def foot(self, name, fwd: Vector):
+        b = self.pb[name]
+        if name in self.prev_basis:
+            b.matrix_basis = self.prev_basis[name]; self.vl.update()
+        if fwd.length < 1e-6:
+            return
+        M = b.matrix.copy()
+        R0 = M.to_3x3().normalized() @ b.bone.matrix_local.to_3x3().inverted()
+        q = (R0 @ Vector((0, 1, 0))).normalized().rotation_difference(fwd.normalized())
+        nm = (q.to_matrix() @ M.to_3x3().normalized()).to_4x4(); nm.translation = M.translation
+        b.matrix = nm; self.vl.update()
+
+    def pose_frame(self, P, rootx: float, depth: float):
+        D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
+        Lh, Rh, Ls, Rs = P[23], P[24], P[11], P[12]
+        spine = (Ls + Rs) / 2 - (Lh + Rh) / 2
+        Rp = frame(Rh - Lh, spine.normalized() * 0.3 + UP * 0.7)
+        Rc = frame(Rs - Ls, D(spine))
+        hx = P[8] - P[7]
+        hz = hx.cross(P[0] - (P[7] + P[8]) / 2).normalized()
+        Rhd = frame(hx, hz * 0.5 + Rc.col[2] * 0.5)
+        for b in ("TORSO", "UpTorso", "LowTorso", "HEAD"):
+            self.pb[b].location = (0, 0, 0); self.pb[b].rotation_euler = (0, 0, 0)
+        self.vl.update()
+        base = Vector((rootx, 0, 2.4))
+        self.set_abs("TORSO", Rp, base)
+        self.set_abs("LowTorso", Rp)
+        self.set_abs("UpTorso", Rc)
+        self.set_abs("HEAD", Rhd)
+        for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
+                "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
+            self.swing(f"FK_UpperArm.{side}", D(P[el] - P[sh]))
+            self.swing(f"FK_LowerArm.{side}", D(P[wr] - P[el]))
+            self.swing(f"FK_Hand.{side}", (P[ix] - P[wr]).normalized() + 2 * (P[wr] - P[el]).normalized())
+            self.swing(f"FK_UpperLeg.{side}", D(P[kn] - P[hp]))
+            self.swing(f"FK_LowerLeg.{side}", D(P[an] - P[kn]))
+            self.foot(f"FK_Foot.{side}", P[to] - P[he])
+        low = min(self.pb["FK_Foot.L"].tail.z, self.pb["FK_Foot.R"].tail.z)
+        self.set_abs("TORSO", Rp, base + Vector((0, 0, REST_FOOT_Z - low)))
+        for b in FK:
+            self.prev_basis[b] = self.pb[b].matrix_basis.copy()
+
+
+SPEED_LIMIT = 0.88   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
+
+
+def _load_rig(rig: Path, action_name: str):
+    bpy.ops.wm.open_mainfile(filepath=str(rig))
+    sc = bpy.context.scene
+    sc.render.fps = FPS; sc.render.fps_base = 1.0
+    arm = bpy.data.objects.get(ARMATURE_NAME)
+    if arm is None or arm.type != "ARMATURE":
+        raise RuntimeError(f"Armature '{ARMATURE_NAME}' tidak ditemukan di file rig.")
+    for t in list(bpy.data.texts):
+        bpy.data.texts.remove(t)
+    for a in list(bpy.data.actions):
+        bpy.data.actions.remove(a)
+    arm.animation_data_create()
+    P = arm.pose.bones["PROPERTIES"]
+    for k in SWITCHES:
+        P[k] = 0.0
+    arm.animation_data.action = bpy.data.actions.new(action_name)
+    return arm, sc
+
+
+def _reset_pose(arm):
+    for b in arm.pose.bones:
+        b.location = (0, 0, 0); b.rotation_euler = (0, 0, 0)
+        b.rotation_quaternion = (1, 0, 0, 0); b.scale = (1, 1, 1)
+
+
+def _solve(arm, W, rootx, depthf, keys, loop: bool):
+    _reset_pose(arm)
+    rt = Retargeter(arm)
+    poses = []
+    for i in keys:
+        rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]))
+        poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
+    if loop and len(poses) > 4:
+        # bone twist can drift during turns: blend the last ~0.45 s back to the first pose
+        n = max(2, min(len(poses) // 4, int(round(0.45 * FPS / max(1, keys[1] - keys[0])))))
+        first = poses[0]
+        for k in range(n):
+            u = (k + 1) / n; u = u * u * (3 - 2 * u)
+            pz = poses[len(poses) - n + k]
+            for b in FK:
+                q = pz[b].to_quaternion().slerp(first[b].to_quaternion(), u)
+                loc = pz[b].translation.lerp(first[b].translation, u)
+                pz[b] = Matrix.Translation(loc) @ q.to_matrix().to_4x4()
+    return poses
+
+
+def _write_keys(arm, sc, poses, keys, n):
+    act = arm.animation_data.action
+    name = act.name
+    arm.animation_data.action = None
+    bpy.data.actions.remove(act)
+    arm.animation_data.action = bpy.data.actions.new(name)
+    _reset_pose(arm)
+    P = arm.pose.bones["PROPERTIES"]
+    prev = {}
+    for i, pose in zip(keys, poses):
+        fr = i + 1
+        for b in FK:
+            pbn = arm.pose.bones[b]
+            pbn.matrix_basis = pose[b]
+            e = pose[b].to_euler("XYZ", prev[b]) if b in prev else pose[b].to_euler("XYZ")
+            pbn.rotation_euler = e; prev[b] = e.copy()
+            pbn.keyframe_insert("rotation_euler", frame=fr)
+            if b == "TORSO":
+                pbn.keyframe_insert("location", frame=fr)
+    for k in SWITCHES:
+        P[k] = 0.0
+        P.keyframe_insert(f'["{k}"]', frame=1)
+    sc.frame_start = 1; sc.frame_end = n
+    sc.frame_set(1)
+
+
+def _part_speeds(arm, sc) -> np.ndarray:
+    pb = arm.pose.bones
+    names = [n for n in CHECK_PARTS if n in pb]
+    pts = []
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f)
+        pts.append([list(pb[n].head) + list(pb[n].tail) for n in names])
+    pts = np.array(pts)
+    sp = np.maximum(np.linalg.norm(np.diff(pts[:, :, :3], axis=0), axis=2),
+                    np.linalg.norm(np.diff(pts[:, :, 3:], axis=0), axis=2)).max(axis=1)
+    return sp  # sp[k] = motion between frame k+1 and k+2
+
+
+def _soften(arr: np.ndarray, frames: np.ndarray, radius: int = 6, width: int = 7) -> np.ndarray:
+    """Local moving-average around the given frames (keeps the rest untouched)."""
+    out = arr.copy(); n = len(arr)
+    mask = np.zeros(n)
+    for f in frames:
+        lo, hi = max(0, f - radius), min(n, f + radius + 1)
+        mask[lo:hi] = np.maximum(mask[lo:hi], 1 - np.abs(np.arange(lo, hi) - f) / (radius + 1))
+    k = np.ones(width) / width; h = width // 2
+    pad = np.pad(arr, [(h, h)] + [(0, 0)] * (arr.ndim - 1), mode="edge")
+    sm = np.apply_along_axis(lambda v: np.convolve(v, k, mode="valid"), 0, pad)
+    m = mask.reshape((-1,) + (1,) * (arr.ndim - 1))
+    return out * (1 - m) + sm * m
+
+
+def _rotz_frames(P: np.ndarray, ang: np.ndarray) -> np.ndarray:
+    c, s_ = np.cos(ang)[:, None], np.sin(ang)[:, None]
+    out = P.copy()
+    out[..., 0] = c * P[..., 0] - s_ * P[..., 1]
+    out[..., 1] = s_ * P[..., 0] + c * P[..., 1]
+    return out
+
+
+def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
+    d = np.load(motion)
+    W, rootx, depthf = d["W"].copy(), d["rootx"].copy(), d["depthf"]
+    yaw = d["yaw"].copy() if "yaw" in d else np.zeros(len(W))
+    loop = bool(d["loop"]) if "loop" in d else True
+    n = len(W)
+    keys = list(range(0, n, step))
+    if keys[-1] != n - 1:
+        keys.append(n - 1)
+    arm, sc = _load_rig(rig, action_name)
+    softened = 0
+    for it in range(10):
+        poses = _solve(arm, W, rootx, depthf, keys, loop)
+        _write_keys(arm, sc, poses, keys, n)
+        sp = _part_speeds(arm, sc)
+        fast = np.flatnonzero(sp >= SPEED_LIMIT)
+        if not len(fast):
+            break
+        softened += 1
+        w = min(15, 7 + 2 * (it // 2) * 2)
+        local = _rotz_frames(W, -yaw)          # pose relative to the body's facing direction
+        local = _soften(local, fast, radius=5 + it, width=w)
+        yaw = _soften(yaw, fast, radius=5 + it, width=w)
+        W = _rotz_frames(local, yaw)
+        rootx = _soften(rootx, fast, radius=5 + it, width=w)
+    return arm, sc, softened
+
+
+def bake_rbxanim(arm, sc, addon_dir: Path, out: Path) -> dict:
+    if str(addon_dir) not in sys.path:
+        sys.path.insert(0, str(addon_dir))
+    import roblox_animations  # noqa: WPS433 (Cautioned's RBXMonkey add-on, GPL-3.0)
+    try:
+        roblox_animations.register()
+    except ValueError:
+        pass  # already registered
+    s = sc.rbx_anim_settings
+    s.rbx_anim_armature = arm.name
+    if hasattr(s, "rbx_full_range_bake"):
+        s.rbx_full_range_bake = True
+    bpy.context.view_layer.objects.active = arm
+    for o in bpy.context.view_layer.objects:
+        o.select_set(False)
+    arm.select_set(True)
+    res = bpy.ops.object.rbxanims_bake_file(filepath=str(out))
+    if "FINISHED" not in res or not out.exists():
+        raise RuntimeError("Bake .rbxanim gagal.")
+    data = json.loads(zlib.decompress(out.read_bytes()))
+    return {"keyframes": len(data.get("kfs", [])), "seconds": round(float(data.get("t", 0)), 3)}
+
+
+def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
+    pb = arm.pose.bones
+    names = [n for n in CHECK_PARTS if n in pb]
+    pos = []
+    first_q = {}
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f)
+        pos.append([list((arm.matrix_world @ pb[n].head)) + list((arm.matrix_world @ pb[n].tail)) for n in names])
+        if f == sc.frame_start:
+            first_q = {n: pb[n].matrix.to_quaternion() for n in names}
+    last_q = {n: pb[n].matrix.to_quaternion() for n in names}
+    pos = np.array(pos)  # (F, parts, 6)
+    heads = pos[:, :, :3]
+    tails = pos[:, :, 3:]
+    speed = max(np.linalg.norm(np.diff(heads, axis=0), axis=2).max(),
+                np.linalg.norm(np.diff(tails, axis=0), axis=2).max()) if len(heads) > 1 else 0.0
+    root_i = names.index("LowerTorso")
+    drift = np.linalg.norm(heads[:, root_i] - heads[0, root_i], axis=1).max()
+    seam = max(min(a := math.degrees(first_q[n].rotation_difference(last_q[n]).angle), 360 - a) for n in names)
+    dur = (sc.frame_end - sc.frame_start) / FPS
+    checks = {
+        "durasi_detik": {"value": round(dur, 2), "limit": "< 10", "ok": dur < 10.0},
+        "gerak_tercepat_stud_per_frame": {"value": round(float(speed), 3), "limit": "< 1.0",
+                                          "ok": bool(speed < 1.0), "warn": bool(0.85 <= speed < 1.0)},
+        "geser_badan_maks_stud": {"value": round(float(drift), 3), "limit": "sekecil mungkin (< 1.0)",
+                                  "ok": bool(drift < 1.0), "warn": bool(0.6 <= drift < 1.0)},
+        "sambungan_loop_derajat": {"value": round(seam, 1), "limit": "kecil = loop mulus", "ok": True,
+                                   "warn": bool(seam > 30)},
+    }
+    return checks, pos, names
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--rig", type=Path, required=True)
+    ap.add_argument("--motion", type=Path, required=True)
+    ap.add_argument("--addon", type=Path, required=True)
+    ap.add_argument("--outdir", type=Path, required=True)
+    ap.add_argument("--workdir", type=Path, required=True)
+    ap.add_argument("--name", required=True)
+    a = ap.parse_args(argv)
+    a.outdir.mkdir(parents=True, exist_ok=True)
+    arm, sc, softened = retarget(a.rig, a.motion, f"ORNA_{a.name}")
+    checks, pos, names = validate(arm, sc)
+    checks["gerak_tercepat_stud_per_frame"]["dihaluskan_otomatis"] = softened
+    sc.frame_set(1)
+    blend = a.outdir / f"ORNA_{a.name}.blend"
+    bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)
+    bak = blend.with_suffix(".blend1")
+    if bak.exists():
+        bak.unlink()
+    bake = bake_rbxanim(arm, sc, a.addon, a.outdir / f"ORNA_{a.name}.rbxanim")
+    np.savez_compressed(a.workdir / "joints.npz", pos=pos, names=np.array(names))
+    result = {"checks": checks, "bake": bake, "blender": bpy.app.version_string}
+    (a.workdir / "validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

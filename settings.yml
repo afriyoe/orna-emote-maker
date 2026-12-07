@@ -1,0 +1,30 @@
+# Pengaturan default ORNA Emote Maker.
+# Semua video di folder input/ memakai pengaturan ini, kecuali ada file
+# pengaturan khusus dengan nama yang sama (contoh: input/dance.yml untuk input/dance.mp4).
+
+# Orang yang gerakannya diambil kalau di video ada lebih dari satu orang.
+#   kanan    = orang paling kanan
+#   kiri     = orang paling kiri
+#   tengah   = orang paling dekat ke tengah layar
+#   terbesar = orang yang paling besar/dekat ke kamera
+orang: terbesar
+
+# Detik mulai bagian video yang diambil.
+#   auto  = otomatis pilih bagian yang gerakannya paling banyak
+#   angka = detik mulai, contoh 14.5
+mulai: auto
+
+# Panjang emote dalam detik. Maksimal 9.9 (batas emote Roblox di bawah 10 detik).
+durasi: 9.5
+
+# true  = ujung animasi disambung ke awal supaya mulus saat diulang (loop)
+# false = tidak disambung
+loop: true
+
+# Seberapa banyak geser badan kiri-kanan dari video ikut terbawa.
+# 0 = diam di tempat, 1 = penuh seperti di video. Untuk emote disarankan 0.3.
+geser_badan: 0.3
+
+# Seberapa kuat gerakan maju-mundur (ke arah kamera) ikut terbawa.
+# Perkiraan kedalaman dari 1 kamera kurang akurat, jadi diredam. 0.55 disarankan.
+kedalaman: 0.55

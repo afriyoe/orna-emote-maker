@@ -1,0 +1,104 @@
+# ORNA Emote Maker
+
+Upload video dance → GitHub otomatis membuat **emote Roblox (< 10 detik)** dengan rig **ORNA R15**:
+file `.rbxanim` siap impor ke Roblox Studio, file `.blend`, video preview, dan laporan validasi emote.
+
+> Repo ini **private**. Rig di folder `rig/` berbasis rig MrXen0 yang lisensinya melarang rig dibagikan/dijual ulang.
+
+---
+
+## 📊 Dashboard emote
+
+<!-- DASHBOARD:START -->
+_Belum ada emote. Upload video ke folder `input/` untuk mulai._
+<!-- DASHBOARD:END -->
+
+---
+
+## 🚀 Cara pakai (dari HP atau komputer)
+
+### 1. Upload video
+1. Buka folder **`input/`** di repo ini.
+2. Klik **Add file → Upload files**, pilih video (mp4/mov/webm, maksimal **25 MB** lewat web).
+3. Klik **Commit changes**.
+
+Proses otomatis langsung jalan (±5–10 menit). Lihat progresnya di tab **Actions**.
+
+### 2. Ambil hasil
+Setelah selesai, tabel **Dashboard emote** di atas terisi otomatis. Setiap emote punya:
+
+| File | Kegunaan |
+|---|---|
+| `ORNA_<nama>.rbxanim` | **Diimpor ke Roblox Studio** (yang utama) |
+| `ORNA_<nama>.blend` | Opsional, untuk diedit di Blender 5.2 |
+| `preview.mp4` / `preview.gif` | Perbandingan video asli vs rig |
+| `LAPORAN.md` | Bagian video yang diambil, putaran yang diperbaiki, hasil validasi |
+
+Klik nama file lalu tombol **Download** (ikon ⬇️) di kanan atas.
+
+### 3. Lanjut manual di Roblox Studio
+1. Masukkan rig: **Avatar → Karakter → R15 → Block Avatar**.
+2. Plugin **RBXMonkey** → klik Rig → **Import Animation from File(s)** → pilih `.rbxanim`.
+3. **Avatar → Editor Klip** → ikon **Editor Kurva** di samping angka waktu → **Konfirmasi**.
+4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
+5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** →
+   pastikan tidak ada eror → bayar 80 Robux.
+
+---
+
+## ⚙️ Pengaturan
+
+Default ada di [`settings.yml`](settings.yml). Untuk satu video tertentu, buat file **dengan nama sama**
+di `input/` (contoh `input/dance.yml` untuk `input/dance.mp4`):
+
+```yaml
+orang: kanan     # kanan | kiri | tengah | terbesar
+mulai: 14.5      # detik mulai, atau auto (pilih bagian paling aktif)
+durasi: 9.5      # maksimal 9.9
+loop: true       # sambung ujung ke awal
+geser_badan: 0.3 # 0 = diam di tempat, 1 = ikut geser penuh
+```
+
+Upload file `.yml` bersama videonya (atau setelahnya, video akan diproses ulang otomatis).
+
+### Jalankan manual / proses ulang
+Tab **Actions → Buat Emote ORNA → Run workflow**, lalu isi:
+- **video**: nama file di `input/` (kosong = semua video yang belum punya hasil)
+- **orang / mulai / durasi / loop**: ganti pengaturan untuk run ini saja
+- **ulang_semua**: centang untuk memproses ulang semua video
+
+Video dengan nama yang sama akan **menimpa** hasil lamanya.
+
+---
+
+## ✅ Apa yang dicek otomatis
+
+| Cek | Batas | Kalau lewat batas |
+|---|---|---|
+| Durasi | < 10 detik | dipotong otomatis ke maksimal 9,9 detik |
+| Gerak tercepat per frame | < 1 stud | gerakan di sekitar frame itu dihaluskan otomatis |
+| Geser badan | sekecil mungkin | diredam dengan `geser_badan` |
+| Sambungan loop | mulus | pose akhir disambung ke pose awal |
+
+Putaran cepat (misalnya spin 360°) yang tidak terbaca jelas oleh pelacak dibuat ulang otomatis
+menjadi putaran badan yang mulus.
+
+## 💡 Tips video yang bagus
+- Seluruh badan (kepala sampai kaki) terlihat sepanjang video.
+- Kamera diam, tidak banyak zoom.
+- Kalau ada beberapa orang, isi `orang:` dengan benar.
+- Pakai koreografi sendiri atau yang sudah dimodifikasi kalau emote akan **dijual** (hindari masalah hak cipta).
+
+## 🧩 Cara kerja (teknis)
+1. `track.py` – MediaPipe Pose Landmarker (model heavy) melacak 33 titik tubuh 3D satu orang.
+2. `clean.py` – isi frame hilang, perbaiki kiri-kanan tertukar, rekonstruksi putaran, pilih bagian, loop.
+3. `retarget.py` – Blender 5.2.1 (bpy) memasang gerakan ke kontrol FK rig ORNA, membatasi kecepatan,
+   validasi, lalu bake `.rbxanim` dengan add-on RBXMonkey.
+4. `preview.py` – render Workbench + ffmpeg (cadangan: preview garis kalau render gagal).
+5. `dashboard.py` – memperbarui tabel di README ini.
+
+Jalankan di komputer sendiri (opsional): `pip install -r requirements.txt` lalu
+`python pipeline/run.py input/video.mp4 --orang kanan --mulai 14.5`
+(butuh `ffmpeg`, model di `.cache/pose_landmarker_heavy.task`, add-on di `.cache/Blender-Animations-Plugin`).
+
+Lisensi komponen pihak ketiga: lihat [THIRD_PARTY.md](THIRD_PARTY.md).

@@ -1,0 +1,10 @@
+# CONTOH file pengaturan khusus untuk satu video.
+# Salin isi ini ke file baru bernama sama dengan videonya, akhiran .yml
+# Contoh: video "dance_viral.mp4"  ->  pengaturan "dance_viral.yml"
+# Baris yang tidak ditulis akan memakai settings.yml.
+
+orang: kanan
+mulai: 14.5
+durasi: 9.5
+loop: true
+geser_badan: 0.3

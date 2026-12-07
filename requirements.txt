@@ -1,0 +1,7 @@
+bpy==5.2.1
+mediapipe==0.10.32
+opencv-python-headless==5.0.0.93
+numpy==2.5.3
+scipy==1.18.1
+PyYAML==6.0.3
+pillow==13.0.0.post1

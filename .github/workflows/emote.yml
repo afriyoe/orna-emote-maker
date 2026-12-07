@@ -1,0 +1,163 @@
+name: Buat Emote ORNA
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "input/**"
+  workflow_dispatch:
+    inputs:
+      video:
+        description: "Nama file video di folder input/ (kosongkan = semua video yang belum punya hasil)"
+        required: false
+        default: ""
+      orang:
+        description: "Orang yang diambil"
+        type: choice
+        options: ["ikuti pengaturan", "kanan", "kiri", "tengah", "terbesar"]
+        default: "ikuti pengaturan"
+      mulai:
+        description: "Detik mulai (contoh 14.5) atau auto. Kosongkan = ikuti pengaturan"
+        required: false
+        default: ""
+      durasi:
+        description: "Panjang emote dalam detik, maksimal 9.9. Kosongkan = ikuti pengaturan"
+        required: false
+        default: ""
+      loop:
+        description: "Sambung ujung ke awal (loop)"
+        type: choice
+        options: ["ikuti pengaturan", "true", "false"]
+        default: "ikuti pengaturan"
+      ulang_semua:
+        description: "Proses ulang SEMUA video di input/"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: orna-emote-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  ADDON_REPO: https://github.com/Cautioned/Blender-Animations-Plugin.git
+  ADDON_REF: 48a1ea03e3d737068c6a53abb83bb8dd638f3ac7   # RBXMonkey v3.1.3 (GPL-3.0)
+  MODEL_URL: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task
+
+jobs:
+  emote:
+    name: Proses video
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Ambil isi repo
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Install PyYAML (untuk mencari video)
+        run: python -m pip install --quiet PyYAML==6.0.3
+
+      - name: Cari video yang perlu diproses
+        id: find
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+          INPUT_VIDEO: ${{ inputs.video }}
+          INPUT_ULANG_SEMUA: ${{ inputs.ulang_semua }}
+        run: python pipeline/find_videos.py
+
+      - name: Install paket sistem (ffmpeg, OpenGL untuk render)
+        if: steps.find.outputs.count != '0'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg libegl1 libgl1 libglx-mesa0 libgles2 libxkbcommon0 \
+            libsm6 libxi6 libxxf86vm1 libxfixes3 libxrender1 libx11-6 libxext6 >/dev/null
+
+      - name: Cache model pose & add-on exporter
+        if: steps.find.outputs.count != '0'
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: orna-cache-${{ env.ADDON_REF }}-v1
+
+      - name: Download model pose & add-on (kalau belum ada di cache)
+        if: steps.find.outputs.count != '0'
+        run: |
+          mkdir -p .cache
+          if [ ! -s .cache/pose_landmarker_heavy.task ]; then
+            curl -fsSL --retry 5 --retry-delay 5 -o .cache/pose_landmarker_heavy.task "$MODEL_URL"
+          fi
+          if [ ! -d .cache/Blender-Animations-Plugin/roblox_animations ]; then
+            rm -rf .cache/Blender-Animations-Plugin
+            git clone --quiet "$ADDON_REPO" .cache/Blender-Animations-Plugin
+            git -C .cache/Blender-Animations-Plugin checkout --quiet "$ADDON_REF"
+          fi
+          ls -la .cache
+
+      - name: Install library Python (Blender, MediaPipe, dll.)
+        if: steps.find.outputs.count != '0'
+        run: python -m pip install --quiet -r requirements.txt
+
+      - name: Buat emote
+        id: run
+        if: steps.find.outputs.count != '0'
+        continue-on-error: true
+        env:
+          INPUT_ORANG: ${{ inputs.orang }}
+          INPUT_MULAI: ${{ inputs.mulai }}
+          INPUT_DURASI: ${{ inputs.durasi }}
+          INPUT_LOOP: ${{ inputs.loop }}
+        run: python pipeline/run.py --list .work/videos.txt --from-env
+
+      - name: Perbarui dashboard
+        if: steps.find.outputs.count != '0'
+        run: python pipeline/dashboard.py ${{ steps.find.outputs.names }}
+
+      - name: Simpan hasil ke repo
+        if: steps.find.outputs.count != '0'
+        run: |
+          git config user.name "orna-emote-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add output README.md
+          if git diff --cached --quiet; then
+            echo "Tidak ada perubahan untuk disimpan."
+            exit 0
+          fi
+          git commit -m "Emote: ${{ steps.find.outputs.names }}"
+          for i in 1 2 3 4 5; do
+            if git push; then exit 0; fi
+            echo "Push ditolak, coba sinkron ulang ($i)..."
+            git pull --rebase --strategy-option=theirs || true
+            sleep $((i * 5))
+          done
+          echo "::error::Gagal menyimpan hasil ke repo"
+          exit 1
+
+      - name: Upload hasil (download cepat dari halaman Actions)
+        if: steps.find.outputs.count != '0'
+        uses: actions/upload-artifact@v4
+        with:
+          name: emote-${{ github.run_number }}
+          path: |
+            output/*/ORNA_*.rbxanim
+            output/*/ORNA_*.blend
+            output/*/preview.mp4
+            output/*/LAPORAN.md
+          retention-days: 30
+
+      - name: Tandai gagal kalau ada video yang gagal
+        if: steps.find.outputs.count != '0' && steps.run.outcome == 'failure'
+        run: |
+          echo "::error::Ada video yang gagal diproses. Buka output/<nama>/LAPORAN.md untuk penyebabnya."
+          exit 1
