@@ -1,7 +1,7 @@
 {
   "name": "tes_tiktok_dance",
   "video": "input/tes_tiktok_dance.mp4",
-  "created": "2026-12-08 05:15 WIB",
+  "created": "2026-12-08 06:53 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -21,6 +21,10 @@
   "tracked_ratio": 0.936,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
+  "kaki_terlihat": {
+    "L": 0.97,
+    "R": 1.0
+  },
   "turns_repaired": [],
   "validation": {
     "checks": {
@@ -30,14 +34,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.845,
+        "value": 0.748,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.191,
+        "value": 0.186,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false

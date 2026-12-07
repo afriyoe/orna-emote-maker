@@ -1,7 +1,7 @@
 {
   "name": "tes_link_tiktok",
   "video": "input/tes_link_tiktok.mp4",
-  "created": "2026-12-08 05:09 WIB",
+  "created": "2026-12-08 06:49 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -21,6 +21,10 @@
   "tracked_ratio": 0.928,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
+  "kaki_terlihat": {
+    "L": 0.98,
+    "R": 1.0
+  },
   "turns_repaired": [
     {
       "start_s": 19.17,
@@ -37,14 +41,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.847,
+        "value": 0.815,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 4
       },
       "geser_badan_maks_stud": {
-        "value": 0.194,
+        "value": 0.193,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -65,7 +69,7 @@
   "promo": {
     "file": "promo_tiktok.mp4",
     "cover": "promo_cover.jpg",
-    "created": "2026-12-08 05:25 WIB",
+    "created": "2026-12-08 06:59 WIB",
     "produk": 3,
     "audio": true,
     "judul": "ORNA Spin Dance",

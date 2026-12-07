@@ -1,9 +1,8 @@
 {
   "name": "orna_emote_viral_05",
   "video": "input/orna_emote_viral_05.mp4",
-  "created": "2026-12-08 05:05 WIB",
+  "created": "2026-12-08 06:40 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@dynnafl/video/7716253816126967061",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -22,6 +21,10 @@
   "tracked_ratio": 0.95,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
+  "kaki_terlihat": {
+    "L": 0.2,
+    "R": 0.13
+  },
   "turns_repaired": [],
   "validation": {
     "checks": {
@@ -31,17 +34,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.824,
+        "value": 0.834,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 4
       },
       "geser_badan_maks_stud": {
-        "value": 0.74,
+        "value": 0.203,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "sambungan_loop_derajat": {
         "value": 0.0,

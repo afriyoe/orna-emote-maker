@@ -1,9 +1,8 @@
 {
   "name": "orna_emote_viral_06",
   "video": "input/orna_emote_viral_06.mp4",
-  "created": "2026-12-08 05:26 WIB",
+  "created": "2026-12-08 06:43 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@dapnrj/video/7713431098671336712",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,8 +12,8 @@
     "kedalaman": 0.55
   },
   "segment": {
-    "start_s": 4.7,
-    "end_s": 14.2,
+    "start_s": 4.3,
+    "end_s": 13.8,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
@@ -22,6 +21,10 @@
   "tracked_ratio": 0.973,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
+  "kaki_terlihat": {
+    "L": 0.02,
+    "R": 0.04
+  },
   "turns_repaired": [],
   "validation": {
     "checks": {
@@ -31,14 +34,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.796,
+        "value": 0.812,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.091,
+        "value": 0.072,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
