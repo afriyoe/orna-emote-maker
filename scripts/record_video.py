@@ -10,7 +10,7 @@ Variabel lingkungan:
   LOAD_WAIT    detik menunggu game + avatar siap sebelum merekam (default 75)
   JOB_ID       ID job dari dashboard
 """
-import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.request
+import hashlib, hmac, json, os, pathlib, re, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 JOB_ID = os.environ["JOB_ID"]
@@ -132,6 +132,32 @@ def vsphone_adb_target():
     return f"localhost:{lm.group(1)}"
 
 
+def launch_data(job):
+    """Ringkas job jadi launchData deeplink Roblox (maks 200 byte). Terlalu panjang -> kirim ID job saja."""
+    acc_map = {"random": "r", "blocky": "b", "headless_m": "hm", "headless_f": "hf"}
+    parts = []
+    for d in job.get("dancers") or []:
+        e = d.get("emote") or {}
+        em = f"c{int(e['id'])}" if e.get("type") == "catalog" and e.get("id") else f"d{int(e.get('index') or 1)}"
+        a = d.get("account")
+        if isinstance(a, dict) and a.get("avatar"):
+            acc = f"a{int(a['avatar'])}"
+        elif isinstance(a, dict) and a.get("username"):
+            acc = "u" + re.sub(r"[^A-Za-z0-9_]", "", str(a["username"]))
+        else:
+            acc = acc_map.get(a, "r")
+        g = d.get("gender") if d.get("gender") in ("f", "m") else "any"
+        parts.append(f"{em},{int(d.get('pos') or 2)},{g},{acc}")
+    flags = "".join("1" if job.get(k, True) is not False else "0" for k in ("change", "brand", "products"))
+    s = (f"v1;i={job.get('id', '')};d={int(job.get('duration', 30))};f={flags};"
+         f"b={int(job.get('brandPct') or 60)};p={int(job.get('productPct') or 100)};D=" + "|".join(parts))
+    return s if len(s.encode()) <= 200 else f"j={job.get('id', '')}"
+
+
+def deeplink(job):
+    return f"roblox://placeId={PLACE_ID}&launchData={urllib.parse.quote(launch_data(job), safe='')}"
+
+
 def phone_cmd(script, wait=90):
     """Jalankan perintah shell di HP lewat API VSPhone (tanpa ADB). Kembalikan teks hasil."""
     data = vs_post("/vsphone/api/padApi/asyncCmd", {"padCodes": [VS_PAD], "scriptContent": script})
@@ -179,13 +205,14 @@ def download_asset(url):
         return r.read()
 
 
-def record_via_api(duration, raw_path):
+def record_via_api(job, duration, raw_path):
     """Rekam tanpa ADB: buka game, screenrecord, HP mengunggah ke rilis draft GitHub, runner mengunduh."""
     repo = os.environ["GITHUB_REPOSITORY"]
     api = f"https://api.github.com/repos/{repo}"
     print("Mode API (tanpa ADB). Info HP:", phone_cmd("getprop ro.product.model; wm size").replace("\n", " | "), flush=True)
     phone_cmd(f"am force-stop {ROBLOX_PKG}; input keyevent KEYCODE_WAKEUP; rm -f /sdcard/orna.mp4 /sdcard/orna.done /sdcard/orna.log; "
-              f"am start -a android.intent.action.VIEW -d 'roblox://placeId={PLACE_ID}' {ROBLOX_PKG}")
+              f"am start -a android.intent.action.VIEW -d '{deeplink(job)}' {ROBLOX_PKG}")
+    print("launchData:", launch_data(job), flush=True)
     print(f"Game dibuka. Menunggu game & avatar siap {LOAD_WAIT} detik...", flush=True)
     time.sleep(LOAD_WAIT)
     print("Fokus layar:", phone_cmd("dumpsys window | grep -m1 mCurrentFocus"), flush=True)
@@ -244,7 +271,7 @@ def set_status(status, extra=None):
     (ROOT / "video" / "current.json").write_text(text)
 
 
-def record_via_adb(duration, raw):
+def record_via_adb(job, duration, raw):
     global TARGET
     if VS_AK and VS_SK and VS_PAD:
         TARGET = vsphone_adb_target()
@@ -293,7 +320,7 @@ def record_via_adb(duration, raw):
     adb("shell", "input", "keyevent", "KEYCODE_WAKEUP", check=False)
     adb("shell", "rm", "-f", "/sdcard/orna.mp4", check=False)
     adb("shell", "am", "start", "-a", "android.intent.action.VIEW",
-        "-d", f"roblox://placeId={PLACE_ID}", ROBLOX_PKG)
+        "-d", deeplink(job), ROBLOX_PKG)
     print(f"Menunggu game & avatar siap {LOAD_WAIT} detik...", flush=True)
     time.sleep(LOAD_WAIT)
 
@@ -314,9 +341,9 @@ def main():
     duration = max(5, min(170, int(job.get("duration", 30))))
     raw = ROOT / "raw.mp4"
     if VS_AK and VS_SK and VS_PAD and os.environ.get("RECORD_MODE", "api") == "api":
-        record_via_api(duration, raw)
+        record_via_api(job, duration, raw)
     else:
-        record_via_adb(duration, raw)
+        record_via_adb(job, duration, raw)
 
     # 9:16 1080x1920: kalau rekaman landscape, ambil bagian tengah
     OUT_DIR.mkdir(parents=True, exist_ok=True)
