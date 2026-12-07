@@ -1,7 +1,7 @@
 {
-  "id": "20261207212331",
-  "status": "failed",
-  "created": "2026-12-07T21:23:31.813Z",
+  "id": "20261207212724",
+  "status": "pending",
+  "created": "2026-12-07T21:27:24.141Z",
   "duration": 15,
   "change": true,
   "brand": true,
@@ -18,6 +18,5 @@
       "gender": "any",
       "account": "headless_m"
     }
-  ],
-  "error": "Command '['adb', '-s', 'localhost:57457', 'wait-for-device']' timed out after 60 seconds"
+  ]
 }
