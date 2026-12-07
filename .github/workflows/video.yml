@@ -30,7 +30,7 @@ jobs:
         env:
           ADB_TARGET: ${{ secrets.VMOS_ADB }}          # contoh: 1.2.3.4:5555  (dari panel VMOS)
           ADB_KEY: ${{ secrets.VMOS_ADB_KEY }}         # opsional: isi adbkey kalau HP meminta otorisasi
-          PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID }}     # ID place game ORNA yang sudah dipublish
+          PLACE_ID: ${{ secrets.ROBLOX_PLACE_ID || '80381610028330' }}  # ORNA Dance Viral
           LOAD_WAIT: ${{ vars.VIDEO_LOAD_WAIT || '75' }}
           JOB_ID: ${{ inputs.job_id }}
         run: python3 scripts/record_video.py
