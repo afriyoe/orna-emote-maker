@@ -16,10 +16,8 @@ def run_cmd(script, wait=60):
     return {"taskStatus": "timeout"}
 
 cmds = [
-    "id; getprop ro.build.version.release; getprop ro.product.model",
-    "which curl wget nc busybox toybox screenrecord am; ls /system/bin | grep -iE 'curl|wget|busybox' ",
-    "pm list packages | grep -i roblox; dumpsys window | grep -E 'mCurrentFocus|mFocusedApp' | head -2",
-    "wm size; df -h /sdcard | tail -1",
+    "ls -t /data/data/com.roblox.client/files/appData/logs/ 2>&1 | head -5; find /data/data/com.roblox.client /sdcard/Android/data/com.roblox.client -name '*.log' 2>/dev/null | head -10",
+    "f=$(ls -t /data/data/com.roblox.client/files/appData/logs/*.log 2>/dev/null | head -1); echo $f; grep -aiE 'ORNA|HttpService|Http requests' $f | tail -40",
 ]
 for c in cmds:
     r = run_cmd(c)
