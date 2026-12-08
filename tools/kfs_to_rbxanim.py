@@ -70,6 +70,8 @@ def convert(src: Path, fps: int = 30):
     ins = rbxm.read(src.read_bytes())
     seq = [i for i in ins if i.cls == "KeyframeSequence"]
     if not seq:
+        if any(i.cls == "CurveAnimation" for i in ins):
+            return convert_curves(ins, fps)
         raise SystemExit("no KeyframeSequence")
     seq = seq[0]
     tracks: dict[str, list] = {p: [] for p in PARTS}
@@ -110,6 +112,103 @@ def convert(src: Path, fps: int = 30):
         frames.append({"t": t, "kf": kfd})
     return {"kfs": frames, "export_info": {"source": str(src.name), "loop": bool(seq.props.get("Loop", True)),
                                             "length": length}}
+
+
+TICKS = 2400.0
+
+
+def _float_curve(raw: bytes):
+    """FloatCurve.ValuesAndTimes -> (times_s, values, modes, tangents_left, tangents_right)."""
+    import struct
+    if not raw or len(raw) < 16:
+        return None
+    ver, n = struct.unpack_from("<II", raw, 0)
+    if n == 0:
+        return None
+    o = 8; vals = []; modes = []; tl = []; tr = []
+    per = (len(raw) - 16 - 4 * n) // n          # bytes per key (14 with tangents, 6 without)
+    for _ in range(n):
+        mode, flags = raw[o], raw[o + 1]
+        v = struct.unpack_from("<f", raw, o + 2)[0]
+        a = b = 0.0
+        if per >= 14:
+            a, b = struct.unpack_from("<ff", raw, o + 6)
+        o += per; vals.append(v); modes.append(mode); tl.append(a); tr.append(b)
+    o += 4
+    nt = struct.unpack_from("<I", raw, o)[0]; o += 4
+    ts = [struct.unpack_from("<I", raw, o + 4 * i)[0] / TICKS for i in range(min(nt, n))]
+    return np.array(ts), np.array(vals), modes, np.array(tl), np.array(tr)
+
+
+def _eval(c, t):
+    if c is None:
+        return 0.0
+    ts, vs, modes, tl, tr = c
+    if t <= ts[0]:
+        return float(vs[0])
+    if t >= ts[-1]:
+        return float(vs[-1])
+    j = int(np.searchsorted(ts, t) - 1)
+    dt = ts[j + 1] - ts[j]; u = (t - ts[j]) / max(dt, 1e-9)
+    m = modes[j]
+    if m == 0:
+        return float(vs[j])
+    if m == 2:      # cubic hermite, tangents in units per second
+        p0, p1, m0, m1 = vs[j], vs[j + 1], tr[j] * dt, tl[j + 1] * dt
+        u2, u3 = u * u, u * u * u
+        return float((2 * u3 - 3 * u2 + 1) * p0 + (u3 - 2 * u2 + u) * m0 + (-2 * u3 + 3 * u2) * p1 + (u3 - u2) * m1)
+    return float(vs[j] + (vs[j + 1] - vs[j]) * u)
+
+
+def _rx(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+
+def _ry(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def _rz(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+ORDERS = {0: "XYZ", 1: "XZY", 2: "YZX", 3: "YXZ", 4: "ZXY", 5: "ZYX"}
+
+
+def convert_curves(ins, fps: int = 30):
+    ca = [i for i in ins if i.cls == "CurveAnimation"][0]
+    tracks = {}
+    for f in ins:
+        if f.cls != "Folder" or f.name not in PARTS:
+            continue
+        tr = {"pos": [None] * 3, "rot": [None] * 3, "order": 0}
+        for ch in f.children:
+            if ch.cls == "Vector3Curve":
+                for fc in ch.children:
+                    if fc.cls == "FloatCurve" and fc.name in "XYZ":
+                        tr["pos"]["XYZ".index(fc.name)] = _float_curve(fc.props.get("ValuesAndTimes", b""))
+            elif ch.cls == "EulerRotationCurve":
+                tr["order"] = int(ch.props.get("RotationOrder", 0))
+                for fc in ch.children:
+                    if fc.cls == "FloatCurve" and fc.name in "XYZ":
+                        tr["rot"]["XYZ".index(fc.name)] = _float_curve(fc.props.get("ValuesAndTimes", b""))
+        tracks[f.name] = tr
+    ends = [c[0][-1] for tr in tracks.values() for c in tr["pos"] + tr["rot"] if c is not None]
+    length = max(ends + [0.0])
+    n = max(2, int(round(length * fps)) + 1)
+    frames = []
+    M = {"X": _rx, "Y": _ry, "Z": _rz}
+    for fi in range(n):
+        t = fi / fps; kfd = {}
+        for p, tr in tracks.items():
+            pos = [_eval(c, t) for c in tr["pos"]]
+            ang = [_eval(c, t) for c in tr["rot"]]
+            R = np.eye(3)
+            for ax in ORDERS.get(tr["order"], "XYZ"):
+                R = R @ M[ax](ang["XYZ".index(ax)])
+            kfd[p] = [pos + list(map(float, R.reshape(9)))]
+        frames.append({"t": t, "kf": kfd})
+    return {"kfs": frames, "export_info": {"loop": bool(ca.props.get("Loop", True)), "length": length, "format": "curve"}}
 
 
 if __name__ == "__main__":

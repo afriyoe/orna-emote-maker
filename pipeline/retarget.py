@@ -466,7 +466,7 @@ class Retargeter:
         H0 = max(hip["L"].z, hip["R"].z)
         tmin = min(tgt["L"].z, tgt["R"].z)
         drop = self.rest_leg_h - (H0 - tmin)
-        cap = 0.13 * leg
+        cap = CROUCH_CAP * leg
         if drop > 0.3 * cap:
             soft = 0.3 * cap + 0.7 * cap * math.tanh((drop - 0.3 * cap) / (0.7 * cap))
             for s in tgt:
@@ -842,7 +842,13 @@ class Retargeter:
             self.pb[b].location = (0, 0, 0); self.pb[b].rotation_euler = (0, 0, 0)
             self.pb[b].rotation_quaternion = (1, 0, 0, 0)
         self.vl.update()
-        base = Vector((rootx, 0, self.torso_z))
+        # balance: when the chest leans one way the hips move the other way (centre of mass stays over the
+        # feet) - this gives the forward/back hip motion official/UGC dances have (ours had almost none)
+        cu = Rc.col[2].to_3d()
+        dy = -BALANCE * self.torso_len * cu.y
+        lim = 0.45 * self.torso_len
+        dy = lim * math.tanh(dy / lim) if lim > 0 else 0.0
+        base = Vector((rootx, dy, self.torso_z))
         self.set_abs("TORSO", Rp, base)
         self.set_abs("LowTorso", Rp)
         self.set_abs("UpTorso", Rc)
@@ -853,12 +859,15 @@ class Retargeter:
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             self.arm_parts(side, P, D, Rc, Rp, (sh, el, wr, ix))
-            up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
+            # knee bend seen from the front happens in depth (knee comes forward): flattening it like the
+            # arms straightened our knees 10-20 deg versus the video, so legs use the spine's depth
+            DL = lambda v: Vector((v.x, v.y * sd * LEG_DEPTH_MUL, v.z))  # noqa: E731
+            up_l, lo_l = DL(P[kn] - P[hp]), DL(P[an] - P[kn])
             n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
             lg = self.leggeo[side]
             self.aim_vec(f"FK_UpperLeg.{side}", lg["o1"], -X, up_l, n_leg)
             self.aim_vec(f"FK_LowerLeg.{side}", lg["o2"], -X, lo_l, n_leg)
-            legs[side] = (n_leg, D(P[to] - P[he]))
+            legs[side] = (n_leg, DL(P[to] - P[he]))
         for side, Rs in self.plant_feet(legs, pelvis_x, Rp).items():
             self.foot_part(side, legs[side][1], Rs)
         low = min(p.z for s_ in ("L", "R") for p in self.foot_world(s_))
@@ -869,6 +878,12 @@ class Retargeter:
 
 SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "0.9"))
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
+BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
+LEG_DEPTH_MUL = float(os.environ.get("ORNA_LEG_DEPTH_MUL", "1.0"))
+CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.22"))
+SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
+SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
+SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
@@ -1505,22 +1520,33 @@ def _side_hit(arm, boxes, tips, side) -> bool:
     return any(_inside(arm, boxes, q) for q in (E, E.lerp(W, 0.5), W, W.lerp(tip, 0.5), tip))
 
 
-def _soften_poses(poses, centers, radius: int, width: int):
-    """Local moving average of bone rotations (quaternions) / translations around the given keys."""
+def _soften_poses(poses, centers, radius: int, width: int, bones=None):
+    """Local moving average of bone rotations (quaternions) / translations around the given keys.
+    bones: optional {center: set of bone names or None(all)} to smooth only what moves too fast."""
     nk = len(poses); out = [dict(p) for p in poses]
-    mask = np.zeros(nk)
+    allb = list(poses[0].keys())
+    masks = {b: np.zeros(nk) for b in allb}
     for c in centers:
         lo, hi = max(0, c - radius), min(nk, c + radius + 1)
-        mask[lo:hi] = np.maximum(mask[lo:hi], 1 - np.abs(np.arange(lo, hi) - c) / (radius + 1))
-    for k in np.flatnonzero(mask > 0):
+        w = 1 - np.abs(np.arange(lo, hi) - c) / (radius + 1)
+        sel = allb if bones is None or bones.get(c) is None else [b for b in allb if b in bones[c]]
+        for b in sel:
+            masks[b][lo:hi] = np.maximum(masks[b][lo:hi], w)
+    for k in range(nk):
         js = range(max(0, k - width), min(nk, k + width + 1))
         for b in poses[k]:
+            if masks[b][k] <= 0:
+                continue
+            mask = masks[b]
             q0 = poses[k][b].to_quaternion()
             acc = np.zeros(4); loc = Vector((0, 0, 0))
             for j in js:
                 q = poses[j][b].to_quaternion()
                 if q.dot(q0) < 0:
                     q = -q
+                # a neighbour turned > 90 deg away makes the average meaningless (it flipped arms 180 deg)
+                if j != k and q0.rotation_difference(q).angle > SOFT_MAX_DIFF:
+                    q = q0
                 acc += np.array(q[:]); loc += poses[j][b].translation
             qa = Quaternion(acc / (np.linalg.norm(acc) + 1e-12)); loc /= len(js)
             qm = q0.slerp(qa, float(mask[k]))
@@ -1594,6 +1620,43 @@ def _fast_frames(arm, sc) -> np.ndarray:
     return np.flatnonzero((sp >= SPEED_LIMIT) | (ang >= ANG_LIMIT))
 
 
+_CHAIN = {}
+for _s, _S in (("L", "Left"), ("R", "Right")):
+    for _n in ("UpperArm", "LowerArm", "Hand"):
+        _CHAIN[_S + _n] = [f"FK_{x}.{_s}" for x in ("UpperArm", "LowerArm", "Hand")]
+    for _n in ("UpperLeg", "LowerLeg", "Foot"):
+        _CHAIN[_S + _n] = [f"FK_{x}.{_s}" for x in ("UpperLeg", "LowerLeg", "Foot")]
+
+
+def _fast_bones(arm, sc) -> dict:
+    """frame -> set of FK bones to smooth there (None = all: the body itself moves too fast). Smoothing every
+    bone because one leg is fast averaged swinging arms too, which can twist them (seen: 180 deg flips)."""
+    sp = _part_speeds(arm, sc)
+    pb = arm.pose.bones
+    names = [n for n in ANG_PARTS if n in pb]
+    Q = []
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f)
+        Q.append([pb[n].matrix.to_quaternion() for n in names])
+    out = {}
+    for i in range(len(Q) - 1):
+        hit = set(); near = set(); whole = sp[i] >= SPEED_LIMIT if i < len(sp) else False
+        for nm, a, b in zip(names, Q[i], Q[i + 1]):
+            d = math.degrees(a.rotation_difference(b).angle); d = min(d, 360 - d)
+            if d >= ANG_LIMIT:
+                if nm in _CHAIN:
+                    hit.update(_CHAIN[nm])
+                else:
+                    whole = True
+            elif d >= SOFT_NEAR * ANG_LIMIT and nm in _CHAIN:
+                near.update(_CHAIN[nm])         # almost too fast: smoothed along when something else is
+        if whole:
+            out[i] = None
+        elif hit:
+            out[i] = hit | near
+    return out
+
+
 def _soften(arr: np.ndarray, frames: np.ndarray, radius: int = 6, width: int = 7) -> np.ndarray:
     """Local moving-average around the given frames (keeps the rest untouched)."""
     out = arr.copy(); n = len(arr)
@@ -1638,19 +1701,33 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     MAX_IT = 24
     for it in range(MAX_IT + 1):
         _write_keys(arm, sc, poses, keys, n)
-        fast = _fast_frames(arm, sc)
-        if not len(fast) or it == MAX_IT:
+        fb = _fast_bones(arm, sc)
+        if not fb or it == MAX_IT:
             break
         softened += 1
-        kfast = sorted({int(np.argmin(np.abs(karr - (f + 1)))) for f in fast} |
-                       {int(np.argmin(np.abs(karr - f))) for f in fast})
-        poses = _soften_poses(poses, kfast, radius=2 + it // 3, width=1 + it // 4)
+        kb = {}
+        for f, bs in fb.items():
+            for kk in {int(np.argmin(np.abs(karr - (f + 1)))), int(np.argmin(np.abs(karr - f)))}:
+                if kk in kb and kb[kk] is None:
+                    continue
+                kb[kk] = None if bs is None else (kb.get(kk) or set()) | bs
+        # small windows first on the whole body (as before); once the windows grow, only the chains that
+        # are too fast (big windows over swinging arms twisted them)
+        poses = _soften_poses(poses, sorted(kb), radius=2 + it // 3, width=1 + it // 4,
+                              bones=None if it < SOFT_ALL_ITERS else kb)
         if loop:
             _close_loop(poses, keys)
     poses = _repair_universal(arm, sc, poses, keys, n, loop)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _repair_universal(arm, sc, poses, keys, n, loop, passes=4)
+    if os.environ.get("ORNA_DEBUG_NOMESH"):
+        return arm, sc, softened
     poses = _mesh_repair(arm, sc, poses, keys, n, loop)
+    # the mesh fix may turn an arm past what a shoulder can do (seen: 180 deg flips when bent knees bring
+    # the thighs forward) -> guard the twist again, then one short mesh pass, then a final guard
+    poses = _twist_guard(arm, sc, poses, keys, n, loop)
+    poses = _mesh_repair(arm, sc, poses, keys, n, loop, passes=3)
+    poses = _twist_guard(arm, sc, poses, keys, n, loop)
     return arm, sc, softened
 
 
