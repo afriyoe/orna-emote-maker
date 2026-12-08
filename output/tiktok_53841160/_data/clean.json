@@ -20,9 +20,9 @@
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 0,
   "kaki_terlihat": {
-    "L": 0.99,
-    "R": 0.99,
-    "naik_turun_cm": 3.0
+    "L": 0.98,
+    "R": 0.98,
+    "naik_turun_cm": 2.9
   },
   "turns_repaired": []
 }

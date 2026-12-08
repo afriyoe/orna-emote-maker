@@ -1,7 +1,7 @@
 {
   "name": "tiktok_53841160",
   "video": "input/tiktok_53841160.mp4",
-  "created": "2026-12-09 01:40 WIB",
+  "created": "2026-12-09 03:18 WIB",
   "status": "ok",
   "settings": {
     "orang": "tengah",
@@ -24,16 +24,16 @@
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 0,
   "kaki_terlihat": {
-    "L": 0.99,
-    "R": 0.99,
-    "naik_turun_cm": 3.0
+    "L": 0.98,
+    "R": 0.98,
+    "naik_turun_cm": 2.9
   },
   "turns_repaired": [],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 1.7200000000000002,
-      "asli": 2.92
+      "halus": 1.87,
+      "asli": 3.1300000000000003
     }
   },
   "validation": {
@@ -44,7 +44,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.81,
+        "value": 0.805,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -63,17 +63,21 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.62,
+        "value": 0.5,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": false,
-        "detail": {}
+        "warn": true,
+        "detail": {
+          "RightHand~Head": 1.1,
+          "LeftHand~LeftUpperLeg": 0.7,
+          "RightHand~RightUpperLeg": 0.4
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -97,18 +101,14 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightFoot": 0.4,
-          "RightLowerLeg": 0.4,
-          "RightUpperLeg": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
@@ -124,10 +124,10 @@
           "2-3": 0.0,
           "3-4": 0.0,
           "4-5": 0.0,
-          "5-6": 0.0,
+          "5-6": 3.0,
           "6-7": 0.0,
-          "7-8": 13.0,
-          "8-9": 20.0,
+          "7-8": 7.0,
+          "8-9": 23.0,
           "9-10": 7.0
         }
       }
