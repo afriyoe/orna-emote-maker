@@ -1,0 +1,129 @@
+{
+  "name": "trend__-_cortis",
+  "video": "input/trend__-_cortis.mp4",
+  "created": "2026-12-08 17:54 WIB",
+  "status": "ok",
+  "source_url": "https://www.tiktok.com/@thayasyahla/video/7715053184212798772",
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 0.0,
+    "end_s": 9.5,
+    "frames": 285,
+    "mode": "otomatis (bagian paling aktif)"
+  },
+  "video_seconds": 13.1,
+  "tracked_ratio": 0.707,
+  "orang_di_video": 2,
+  "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 4,
+  "kaki_terlihat": {
+    "L": 0.99,
+    "R": 0.98,
+    "naik_turun_cm": 3.0
+  },
+  "turns_repaired": [],
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.47,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.849,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 3
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.386,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": false
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 1.41,
+        "limit": "kecil (telapak menapak diam)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_mesh_persen": {
+        "value": 0.7,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightHand~UpperTorso": 0.7,
+          "RightHand~LowerTorso": 0.7,
+          "LeftHand~UpperTorso": 0.4,
+          "LeftHand~Head": 0.4
+        }
+      },
+      "tembus_badan_persen": {
+        "value": 1.4,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "LeftHand": 1.1,
+          "LeftLowerArm": 1.1,
+          "RightHand": 1.4,
+          "RightLowerArm": 1.4,
+          "RightUpperArm": 1.1
+        }
+      },
+      "terpelintir_persen": {
+        "value": 3.9,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": true,
+        "detail": {
+          "LeftUpperArm": 3.9,
+          "RightUpperArm": 3.5
+        }
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.7,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightHand": 0.7
+        }
+      },
+      "frame_bermasalah_persen": {
+        "value": 8.8,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
+        "ok": true,
+        "warn": true
+      }
+    },
+    "bake": {
+      "keyframes": 285,
+      "seconds": 9.467
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
