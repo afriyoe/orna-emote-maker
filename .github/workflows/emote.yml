@@ -30,6 +30,11 @@ on:
         type: choice
         options: ["ikuti pengaturan", "true", "false"]
         default: "ikuti pengaturan"
+      rig:
+        description: "Body rig"
+        type: choice
+        options: ["ikuti pengaturan", "blocky", "rthro", "rthro_slender"]
+        default: "ikuti pengaturan"
       ulang_semua:
         description: "Proses ulang SEMUA video di input/"
         type: boolean
@@ -127,6 +132,7 @@ jobs:
           INPUT_MULAI: ${{ inputs.mulai }}
           INPUT_DURASI: ${{ inputs.durasi }}
           INPUT_LOOP: ${{ inputs.loop }}
+          INPUT_RIG: ${{ inputs.rig }}
         run: python pipeline/run.py --list .work/videos.txt --from-env
 
       - name: Perbarui video promo (untuk emote yang punya folder promo/)

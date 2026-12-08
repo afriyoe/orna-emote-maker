@@ -20,7 +20,7 @@ import traceback
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import LINK_EXTS, OUTPUT_DIR, RIG_PATH, ROOT, VIDEO_EXTS, SettingsError, load_settings, slugify, write_json  # noqa: E402
+from config import LINK_EXTS, OUTPUT_DIR, RIGS, ROOT, VIDEO_EXTS, SettingsError, load_settings, slugify, write_json  # noqa: E402
 from download import DownloadError, download  # noqa: E402
 
 HERE = Path(__file__).resolve().parent
@@ -123,7 +123,7 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
         meta.update(json.loads((work / "clean.json").read_text()))
         tmp_out = work / "out"
         step("3/4 Memasang gerakan ke rig ORNA & bake .rbxanim",
-             [str(HERE / "retarget.py"), "--rig", str(RIG_PATH), "--motion", str(work / "motion.npz"),
+             [str(HERE / "retarget.py"), "--rig", str(RIGS[st.rig]["file"]), "--motion", str(work / "motion.npz"),
               "--addon", str(addon), "--outdir", str(tmp_out), "--workdir", str(work), "--name", name])
         meta["validation"] = json.loads((work / "validation.json").read_text())
         seg = meta["segment"]
@@ -154,10 +154,10 @@ def main(argv=None):
     ap.add_argument("--from-env", action="store_true", help="read overrides from INPUT_* env (workflow)")
     ap.add_argument("--model", type=Path, default=ROOT / ".cache" / "pose_landmarker_heavy.task")
     ap.add_argument("--addon", type=Path, default=ROOT / ".cache" / "Blender-Animations-Plugin")
-    for k in ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman"):
+    for k in ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman", "rig"):
         ap.add_argument(f"--{k}", default=None)
     a = ap.parse_args(argv)
-    keys = ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman")
+    keys = ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman", "rig")
     overrides = {k: getattr(a, k) for k in keys}
     if a.from_env:
         import os

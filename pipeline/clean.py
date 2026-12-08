@@ -19,7 +19,7 @@ import numpy as np
 from scipy.signal import savgol_filter
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from config import FPS, MAX_DURATION, load_settings, write_json  # noqa: E402
+from config import RIGS, FPS, MAX_DURATION, load_settings, write_json  # noqa: E402
 
 PAIRS = [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20),
          (21, 22), (23, 24), (25, 26), (27, 28), (29, 30), (31, 32)]
@@ -382,7 +382,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     hip = (I[:, 23, :2] + I[:, 24, :2]) / 2
     sh = (I[:, 11, :2] + I[:, 12, :2]) / 2
     torso_px = np.median(np.hypot((sh[:, 0] - hip[:, 0]) * Wd, (sh[:, 1] - hip[:, 1]) * Hd))
-    scale = TORSO_LEN_RIG / max(torso_px, 1.0)
+    scale = RIGS[st.rig]["torso_len"] / max(torso_px, 1.0)
     rootx = -(hip[:, 0] - hip[c0, 0]) * Wd * scale  # image right = character's -X side
     if len(rootx) > 15:
         rootx = savgol_filter(rootx, 15, 2)

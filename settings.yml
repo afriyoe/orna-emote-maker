@@ -28,3 +28,9 @@ geser_badan: 0.6
 # Seberapa kuat gerakan maju-mundur (ke arah kamera) ikut terbawa.
 # Perkiraan kedalaman dari 1 kamera kurang akurat, jadi diredam. 0.55 disarankan.
 kedalaman: 0.55
+
+# Body rig untuk membuat gerakan (putaran sendi dihitung sesuai proporsi badan ini):
+#   blocky        = R15 blocky klasik
+#   rthro         = manekin resmi Roblox (proporsi manusia, avatar tinggi)
+#   rthro_slender = manekin resmi Roblox versi ramping
+rig: blocky

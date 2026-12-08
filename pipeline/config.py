@@ -10,6 +10,15 @@ import yaml
 
 ROOT = Path(__file__).resolve().parent.parent
 RIG_PATH = ROOT / "rig" / "ORNA_R15_Rig.blend"
+# Body rigs to animate on. Joint rotations are what an emote stores, so the rig's proportions decide how
+# the emote looks on players: pick the body type most of your buyers use.
+RIGS = {
+    "blocky": {"file": ROOT / "rig" / "ORNA_R15_Rig.blend", "label": "R15 Blocky (klasik)", "torso_len": 1.76},
+    "rthro": {"file": ROOT / "rig" / "ORNA_Rthro_Normal.blend", "label": "Rthro Normal (manusia)", "torso_len": 1.65},
+    "rthro_slender": {"file": ROOT / "rig" / "ORNA_Rthro_Slender.blend", "label": "Rthro Slender (ramping)", "torso_len": 1.33},
+}
+RIG_ALIASES = {"r15": "blocky", "block": "blocky", "klasik": "blocky", "classic": "blocky", "rthro_normal": "rthro",
+               "normal": "rthro", "manusia": "rthro", "slender": "rthro_slender", "ramping": "rthro_slender"}
 OUTPUT_DIR = ROOT / "output"
 INPUT_DIR = ROOT / "input"
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi"}
@@ -35,6 +44,7 @@ class Settings:
     loop: bool = True
     geser_badan: float = 0.6
     kedalaman: float = 0.55
+    rig: str = "blocky"
 
     def validated(self) -> "Settings":
         s = Settings(**asdict(self))
@@ -59,6 +69,10 @@ class Settings:
         if isinstance(s.loop, str):
             s.loop = s.loop.strip().lower() in ("true", "ya", "yes", "1", "on")
         s.loop = bool(s.loop)
+        s.rig = str(s.rig or "blocky").strip().lower().replace(" ", "_").replace("-", "_")
+        s.rig = RIG_ALIASES.get(s.rig, s.rig)
+        if s.rig not in RIGS:
+            raise SettingsError(f"'rig' harus salah satu dari {sorted(RIGS)}, bukan '{self.rig}'")
         for key in ("geser_badan", "kedalaman"):
             try:
                 v = float(str(getattr(s, key)).replace(",", "."))

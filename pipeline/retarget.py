@@ -39,13 +39,20 @@ class Retargeter:
         self.arm = arm; self.pb = arm.pose.bones; self.vl = bpy.context.view_layer
         self.prev_basis: dict[str, Matrix] = {}
         self.prev_hinge: dict[str, Vector] = {}
-        # Roblox arm geometry from the rig's rest pose (shoulder joint sits 0.5 stud inside the arm block)
-        self.armgeo = {}
+        # Body proportions come from the rig's rest pose (blocky R15, Rthro Normal, Rthro Slender, ...):
+        # joint-to-joint vectors, so offsets like the blocky arm hanging outside the shoulder are included.
+        B = arm.data.bones
+        self.armgeo, self.leggeo = {}, {}
         for side in ("L", "R"):
-            ua, la, hd = (arm.data.bones[f"FK_{n}.{side}"] for n in ("UpperArm", "LowerArm", "Hand"))
+            ua, la, hd = (B[f"FK_{n}.{side}"] for n in ("UpperArm", "LowerArm", "Hand"))
             o1 = la.head_local - ua.head_local
-            self.armgeo[side] = {"lat": o1.x, "l1": abs(o1.z), "l2": (hd.head_local - la.head_local).length,
-                                 "half_w": abs(la.head_local.x)}
+            o2 = hd.head_local - la.head_local
+            self.armgeo[side] = {"o1": o1.copy(), "o2": o2.copy(), "l1": o1.length, "l2": o2.length,
+                                 "half_w": abs(hd.head_local.x)}
+            ul, ll, ft = (B[f"FK_{n}.{side}"] for n in ("UpperLeg", "LowerLeg", "Foot"))
+            self.leggeo[side] = {"o1": ll.head_local - ul.head_local, "o2": ft.head_local - ll.head_local}
+        self.torso_z = B["TORSO"].head_local.z
+        self.rest_foot_z = min(B["FK_Foot.L"].tail_local.z, B["FK_Foot.R"].tail_local.z)
 
     def set_abs(self, name, R, loc=None):
         b = self.pb[name]
@@ -96,6 +103,23 @@ class Retargeter:
         Fl = Matrix((hl, yl, hl.cross(yl))).transposed()
         Fw = Matrix((n, y, n.cross(y))).transposed()
         M = (Fw @ Fl.transposed()).to_4x4()
+        M.translation = b.matrix.translation
+        b.matrix = M; self.vl.update()
+
+    def aim_vec(self, name, rest_vec: Vector, rest_side: Vector, ydir: Vector, side: Vector):
+        """Rotate a bone (from its rest pose) so that its rest joint vector points along `ydir`, with the
+        rest side axis turning into `side`. Works for any rig layout (straight or angled limbs)."""
+        if ydir.length < 1e-6 or rest_vec.length < 1e-6:
+            return
+        def fr(v, sd):
+            v = v.normalized(); x = sd - v * sd.dot(v)
+            if x.length < 1e-6:
+                x = Vector((0, 1, 0)) - v * v.y
+            x.normalize()
+            return Matrix((x, v, x.cross(v))).transposed()
+        b = self.pb[name]
+        R = fr(ydir, side) @ fr(rest_vec, rest_side).transposed()
+        M = (R @ b.bone.matrix_local.to_3x3()).to_4x4()
         M.translation = b.matrix.translation
         b.matrix = M; self.vl.update()
 
@@ -177,9 +201,8 @@ class Retargeter:
         ext = min(1.0, hu.length / arm_len)          # keep her elbow bend
         l1, l2 = g["l1"], g["l2"]
         y1 = (T - S).normalized() if (T - S).length > 1e-6 else Vector((0, 0, -1))
-        for _ in range(3):
-            x1 = self._peek_roll(f"ua{side}", y1, chest_x, Rc)
-            Sp = S + x1 * g["lat"]              # the arm block hangs 0.5 stud outside the shoulder joint
+        for _ in range(1):
+            Sp = S                              # shoulder joint; elbow/wrist offsets are in the joint vectors
             d_vec = T - Sp
             dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
             # Roblox arms are short for the wide body: reach the mapped hand position, but never bend
@@ -225,7 +248,7 @@ class Retargeter:
         for b in ("TORSO", "UpTorso", "LowTorso", "HEAD"):
             self.pb[b].location = (0, 0, 0); self.pb[b].rotation_euler = (0, 0, 0)
         self.vl.update()
-        base = Vector((rootx, 0, 2.4))
+        base = Vector((rootx, 0, self.torso_z))
         self.set_abs("TORSO", Rp, base)
         self.set_abs("LowTorso", Rp)
         self.set_abs("UpTorso", Rc)
@@ -236,14 +259,16 @@ class Retargeter:
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
             y1, y2, x1, x2 = self.arm_ik(side, P, Rc, depth, (sh, el, wr))
-            self.aim(f"FK_UpperArm.{side}", y1, x1, X)
-            self.aim(f"FK_LowerArm.{side}", y2, x2, X)
-            # Roblox hands are small blocks: keep the wrist straight (finger landmarks are too noisy)
-            self.aim(f"FK_Hand.{side}", y2, x2, X)
+            g = self.armgeo[side]
+            self.aim_vec(f"FK_UpperArm.{side}", g["o1"], X, y1, x1)
+            self.aim_vec(f"FK_LowerArm.{side}", g["o2"], X, y2, x2)
+            # hands: keep the wrist straight (finger landmarks are too noisy)
+            self.aim_vec(f"FK_Hand.{side}", g["o2"], X, y2, x2)
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
             n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
-            self.aim(f"FK_UpperLeg.{side}", up_l, n_leg, -X)
-            self.aim(f"FK_LowerLeg.{side}", lo_l, n_leg, -X)
+            lg = self.leggeo[side]
+            self.aim_vec(f"FK_UpperLeg.{side}", lg["o1"], -X, up_l, n_leg)
+            self.aim_vec(f"FK_LowerLeg.{side}", lg["o2"], -X, lo_l, n_leg)
             fwd = P[to] - P[he]
             fwd = Vector((fwd.x, fwd.y, 0)) if Vector((fwd.x, fwd.y, 0)).length > 1e-6 else Rp.col[1].to_3d()
             n_foot = lo_l.normalized().cross(fwd.normalized())       # = +X at rest
@@ -251,7 +276,7 @@ class Retargeter:
                 n_foot = -n_leg
             self.aim(f"FK_Foot.{side}", lo_l, n_foot, X)
         low = min(self.pb["FK_Foot.L"].tail.z, self.pb["FK_Foot.R"].tail.z)
-        self.set_abs("TORSO", Rp, base + Vector((0, 0, REST_FOOT_Z - low)))
+        self.set_abs("TORSO", Rp, base + Vector((0, 0, self.rest_foot_z - low)))
         for b in FK:
             self.prev_basis[b] = self.pb[b].matrix_basis.copy()
 

@@ -22,6 +22,11 @@ def setup_scene(width: int, height: int, angle: float = 0.0, transparent: bool =
     cam = bpy.data.objects.new("PreviewCam", bpy.data.cameras.new("PreviewCam"))
     sc.collection.objects.link(cam)
     dist, cz = (14.5, 2.65) if tight else (21.0, 3.3)
+    # taller bodies (Rthro) get a camera further away, so every rig fills the frame the same way
+    body = [o for o in bpy.data.objects if o.type == "MESH" and o.parent is not None and o.parent.type == "ARMATURE"]
+    top = max((max((o.matrix_world @ v.co).z for v in o.data.vertices) for o in body), default=5.1)
+    k = max(0.8, top / 5.1)
+    dist, cz = dist * k, cz * k
     a = math.radians(angle)                      # 0 = front, 180 = back, around the character
     cam.location = (dist * math.sin(a), dist * math.cos(a), cz)
     cam.rotation_euler = (math.radians(90), 0, math.radians(180) - a)
@@ -42,7 +47,9 @@ def setup_scene(width: int, height: int, angle: float = 0.0, transparent: bool =
     sc.render.film_transparent = transparent
     sh = sc.display.shading
     sh.light = "STUDIO"
-    sh.color_type = "TEXTURE"          # show the FRONT/BACK/R/L texture
+    textured = any(n.type == "TEX_IMAGE" for m in bpy.data.materials if m.use_nodes and m.node_tree
+                   for n in m.node_tree.nodes)
+    sh.color_type = "TEXTURE" if textured else "MATERIAL"   # blocky: FRONT/BACK/R/L texture; Rthro: side colours
     try:
         sh.show_shadows = True
         sh.shadow_intensity = 0.35
