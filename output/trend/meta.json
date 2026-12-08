@@ -1,0 +1,17 @@
+{
+  "name": "trend",
+  "video": "input/trend.mp4",
+  "created": "2026-12-08 22:21 WIB",
+  "status": "error",
+  "source_url": "https://www.tiktok.com/@thisisnoteem/video/7711260416894078228",
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.9,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "error": "1/4 Melacak pose dari video gagal: operands could not be broadcast together with shapes (33,) (4,)"
+}
