@@ -1,7 +1,7 @@
 {
   "name": "orna_emot_viral_04",
   "video": "input/orna_emot_viral_04.mp4",
-  "created": "2026-12-09 01:39 WIB",
+  "created": "2026-12-09 03:19 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -32,8 +32,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 7.13,
-      "asli": 7.08
+      "halus": 0.22000000000000003,
+      "asli": 0.22000000000000003
     }
   },
   "validation": {
@@ -44,11 +44,11 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.705,
+        "value": 0.704,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
         "value": 0.255,
@@ -69,22 +69,18 @@
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftHand~LeftUpperLeg": 0.7
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
-        "value": 1.1,
+        "value": 0.0,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftUpperArm": 1.1
-        }
+        "detail": {}
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -108,13 +104,13 @@
         "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.1,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 28.4,
+        "value": 1.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -124,11 +120,11 @@
           "2-3": 0.0,
           "3-4": 0.0,
           "4-5": 0.0,
-          "5-6": 7.0,
-          "6-7": 43.0,
-          "7-8": 93.0,
-          "8-9": 100.0,
-          "9-10": 7.0
+          "5-6": 0.0,
+          "6-7": 0.0,
+          "7-8": 0.0,
+          "8-9": 0.0,
+          "9-10": 0.0
         }
       }
     },
