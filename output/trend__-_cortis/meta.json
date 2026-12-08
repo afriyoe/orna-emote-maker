@@ -1,7 +1,7 @@
 {
   "name": "trend__-_cortis",
   "video": "input/trend__-_cortis.mp4",
-  "created": "2026-12-08 21:33 WIB",
+  "created": "2026-12-08 21:50 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -37,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.832,
+        "value": 0.829,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.427,
+        "value": 0.482,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -56,7 +56,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.9,
+        "value": 0.98,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -71,12 +71,12 @@
         }
       },
       "tembus_badan_persen": {
-        "value": 2.1,
+        "value": 1.8,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "detail": {
-          "LeftHand": 2.1
+          "LeftHand": 1.8
         }
       },
       "terpelintir_persen": {
@@ -99,12 +99,11 @@
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftHand": 0.4,
           "RightHand": 0.4
         }
       },
       "frame_bermasalah_persen": {
-        "value": 2.8,
+        "value": 2.1,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
