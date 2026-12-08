@@ -48,6 +48,22 @@ def changed_in_push(before: str, after: str) -> list[Path]:
     return vids
 
 
+SKIP_FILE = ROOT / "antrean_dikeluarkan.txt"
+
+
+def skipped() -> set[str]:
+    """Videos taken out of the queue from the dashboard (one name per line): never processed
+    automatically; only when that exact video is started by hand."""
+    if not SKIP_FILE.exists():
+        return set()
+    out = set()
+    for line in SKIP_FILE.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            out.add(slugify(Path(line).stem if "." in line else line))
+    return out
+
+
 def main() -> int:
     event = os.environ.get("EVENT_NAME", "")
     vids: list[Path]
@@ -74,6 +90,14 @@ def main() -> int:
         for v in all_videos():
             if v not in vids and not (OUTPUT_DIR / slugify(v.stem) / "meta.json").exists():
                 vids.append(v)
+    skip = skipped()
+    by_hand = event == "workflow_dispatch" and os.environ.get("INPUT_VIDEO", "").strip() \
+        and os.environ.get("INPUT_ULANG_SEMUA", "false") != "true"
+    if skip and not by_hand:
+        left_out = [v for v in vids if slugify(v.stem) in skip]
+        vids = [v for v in vids if slugify(v.stem) not in skip]
+        if left_out:
+            print("Dikeluarkan dari antrean (dilewati):", " ".join(slugify(v.stem) for v in left_out))
     work = ROOT / ".work"; work.mkdir(exist_ok=True)
     (work / "videos.txt").write_text("\n".join(str(v) for v in vids), encoding="utf-8")
     names = " ".join(slugify(v.stem) for v in vids)
