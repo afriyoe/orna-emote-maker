@@ -1,6 +1,6 @@
 {
  "tanggal": "2026-12-08",
- "dibuat": "2026-12-08 05:37 WIB",
+ "dibuat": "2026-12-08 07:48 WIB",
  "hashtags": [
   "dancechallenge",
   "dancetrend",
@@ -9,6 +9,96 @@
   "jedagjedug"
  ],
  "items": [
+  {
+   "id": "7713136732874706197",
+   "url": "https://www.tiktok.com/@abaydcc/video/7713136732874706197",
+   "author": "abaydcc",
+   "desc": "dcnya asikk nih, gass di coba . . #dcterbaru2026 #trendtiktok #danceterbaru #velocity #trendingvideo ",
+   "music": "suara asli - alishawidyaputri",
+   "music_author": "alishawidyaputri",
+   "plays": 1400000,
+   "likes": 22900,
+   "created": "2026-11-28T08:30:00+00:00",
+   "duration": 15.0,
+   "sound_key": "suaraaslialishawidyaputrialishawidyaputri",
+   "umur_hari": 9,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7713136732874706197.jpg"
+  },
+  {
+   "id": "7713895649346915605",
+   "url": "https://www.tiktok.com/@4huruhara/video/7713895649346915605",
+   "author": "4huruhara",
+   "desc": "#trendtiktok #dancetiktok #trend #viral #fyp ",
+   "music": "suara asli - vivi",
+   "music_author": "vivi",
+   "plays": 1300000,
+   "likes": 180800,
+   "created": "2026-11-30T09:34:56+00:00",
+   "duration": 13.0,
+   "sound_key": "suaraaslivivivivi",
+   "umur_hari": 7,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7713895649346915605.jpg"
+  },
+  {
+   "id": "7713903737235983668",
+   "url": "https://www.tiktok.com/@moffydobby/video/7713903737235983668",
+   "author": "moffydobby",
+   "desc": "#dance #trending #duo #school #twins ",
+   "music": "Girls Like Me Don't Cry",
+   "music_author": "thuy",
+   "plays": 982500,
+   "likes": 87300,
+   "created": "2026-11-30T10:06:20+00:00",
+   "duration": 13.0,
+   "sound_key": "girlslikemedontcrythuy",
+   "umur_hari": 7,
+   "badan": "paha",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7713903737235983668.jpg"
+  },
+  {
+   "id": "7715301349390290197",
+   "url": "https://www.tiktok.com/@13reja/video/7715301349390290197",
+   "author": "13reja",
+   "desc": "[velocity baru lagi guys]🔥👉🏻 #velocity #trendingvideo #danceterbaru #trendingtiktok2026 #foryoupage ",
+   "music": "suara asli - 🅰️NTIM🅾️ 🦂",
+   "music_author": "🅰️NTIM🅾️ 🦂",
+   "plays": 678000,
+   "likes": 8717,
+   "created": "2026-12-04T04:29:48+00:00",
+   "duration": 19.0,
+   "sound_key": "suaraaslintimntim",
+   "umur_hari": 3,
+   "badan": "kaki",
+   "orang": 3,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7715301349390290197.jpg"
+  },
+  {
+   "id": "7711260416894078228",
+   "url": "https://www.tiktok.com/@thisisnoteem/video/7711260416894078228",
+   "author": "thisisnoteem",
+   "desc": "😋😋 #dance #trend #dancechallenge #fyppppppppppppppppppppppp #fyppppppppppppppppppppppp ",
+   "music": "оригинальный звук",
+   "music_author": "Аминока 🐾",
+   "plays": 498100,
+   "likes": 79700,
+   "created": "2026-11-23T07:09:00+00:00",
+   "duration": 9.0,
+   "sound_key": "оригинальныйзвукаминока",
+   "umur_hari": 14,
+   "badan": "paha",
+   "orang": 1,
+   "frame_terlihat": 0.75,
+   "cover": "trends/covers/7711260416894078228.jpg"
+  },
   {
    "id": "7709729846829632775",
    "url": "https://www.tiktok.com/@thayasyahla/video/7709729846829632775",
@@ -102,9 +192,17 @@
  ],
  "ditolak": [
   {
+   "url": "https://www.tiktok.com/@whotsy/video/7712331904166448392",
+   "alasan": "badan terlihat jelas hanya di 0% frame"
+  },
+  {
    "url": "https://www.tiktok.com/@tikcutee3/video/7711749482261613845",
+   "alasan": "badan terlihat jelas hanya di 0% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@ryzen_realcuy/video/7709812309316635905",
    "alasan": "badan terlihat jelas hanya di 0% frame"
   }
  ],
- "kandidat": 56
+ "kandidat": 61
 }
