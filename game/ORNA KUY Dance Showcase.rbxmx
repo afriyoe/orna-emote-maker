@@ -1,0 +1,2767 @@
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4"><Item class="Script" referent="RBXF795CA3E9945457EBCF606171FC0357C"><Properties><string name="Name">OrnaShowcase</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — SERVER
+-- Taruh di ServerScriptService (bersama child: Config, OrnaShowcaseGui).
+-- Tugas: ambil item & emote ORNA KUY dari katalog, rakit outfit dengan body
+-- terkunci, buat rig per outfit, lalu kirim ke client untuk direkam.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+local MarketplaceService = game:GetService("MarketplaceService")
+local InsertService = game:GetService("InsertService")
+
+local Config = require(script:WaitForChild("Config"))
+local Locations = require(script:WaitForChild("Locations"))
+pcall(Locations.init)
+
+-- posisi panggung (sama dengan perhitungan di client)
+local function stageFlatCF()
+	local sp = workspace:FindFirstChild(Config.STAGE_PART_NAME, true)
+	local cf
+	if sp and sp:IsA("BasePart") then
+		cf = sp.CFrame * CFrame.new(0, sp.Size.Y / 2, 0)
+	else
+		local hit = workspace:Raycast(Vector3.new(0, 200, 0), Vector3.new(0, -500, 0))
+		cf = CFrame.new(0, hit and hit.Position.Y or 0, 0)
+	end
+	return CFrame.lookAt(cf.Position, cf.Position + Vector3.new(cf.LookVector.X, 0, cf.LookVector.Z))
+end
+local STAGE_FLAT = stageFlatCF()
+
+Players.CharacterAutoLoads = false -- tidak perlu karakter pemain di video
+
+-- Kunci piano & pohon supaya tidak hanyut/berputar di air (kalau belum diproses builder)
+for _, p in ipairs(workspace:GetDescendants()) do
+	if p:IsA("BasePart") and (p.Name:find("^Piano_") or p.Name:find("^Sakura_") or p.Name:find("^Refl_")) then
+		p.Anchored = true
+	end
+end
+
+---------------------------------------------------------------------
+-- Folder bersama
+---------------------------------------------------------------------
+local root = ReplicatedStorage:FindFirstChild("OrnaShowcase")
+if root then root:Destroy() end
+root = Instance.new("Folder")
+root.Name = "OrnaShowcase"
+root:SetAttribute("Ready", false)
+root:SetAttribute("Status", "Menyiapkan...")
+root.Parent = ReplicatedStorage
+
+local rigsFolder = Instance.new("Folder")
+rigsFolder.Name = "Rigs"
+rigsFolder.Parent = root
+
+local emotesFolder = Instance.new("Folder")
+emotesFolder.Name = "Emotes"
+emotesFolder.Parent = root
+
+local configCopy = script.Config:Clone()
+configCopy.Parent = root
+
+local searchRemote = Instance.new("RemoteFunction")
+searchRemote.Name = "ClientCatalogSearch"
+searchRemote.Parent = root
+
+local function status(msg)
+	print("[ORNA] " .. msg)
+	root:SetAttribute("Status", msg)
+end
+
+---------------------------------------------------------------------
+-- Pasang GUI client ke setiap pemain
+---------------------------------------------------------------------
+local guiTemplate = script:WaitForChild("OrnaShowcaseGui")
+local function giveGui(player)
+	local pg = player:WaitForChild("PlayerGui")
+	if pg:FindFirstChild(guiTemplate.Name) then return end
+	local g = guiTemplate:Clone()
+	g.ResetOnSpawn = false
+	g.Parent = pg
+end
+Players.PlayerAdded:Connect(giveGui)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(giveGui, p) end
+
+---------------------------------------------------------------------
+-- Util tipe aset
+---------------------------------------------------------------------
+local assetTypeById = {}
+for _, item in ipairs(Enum.AssetType:GetEnumItems()) do
+	assetTypeById[item.Value] = item.Name
+end
+
+local function normType(v)
+	if typeof(v) == "EnumItem" then return v.Name end
+	if type(v) == "number" then return assetTypeById[v] end
+	if type(v) == "string" then return v end
+	return nil
+end
+
+local productCache = {}
+local function productInfo(id)
+	if productCache[id] ~= nil then return productCache[id] end
+	local ok, info = pcall(MarketplaceService.GetProductInfo, MarketplaceService, id, Enum.InfoType.Asset)
+	productCache[id] = ok and info or false
+	return productCache[id]
+end
+
+local excluded = {}
+for _, id in ipairs(Config.EXCLUDE_IDS) do excluded[id] = true end
+
+---------------------------------------------------------------------
+-- 1. Ambil katalog ORNA KUY
+---------------------------------------------------------------------
+local function searchCatalog(creator)
+	local params = CatalogSearchParams.new()
+	params.SearchKeyword = ""
+	pcall(function() params.CreatorName = creator end)
+	pcall(function() params.IncludeOffSale = Config.INCLUDE_OFFSALE end)
+	pcall(function() params.Limit = 120 end)
+
+	local results = {}
+	local pages = AvatarEditorService:SearchCatalog(params)
+	while true do
+		for _, entry in ipairs(pages:GetCurrentPage()) do
+			table.insert(results, entry)
+		end
+		if pages.IsFinished or #results >= Config.MAX_CATALOG_ITEMS then break end
+		pages:AdvanceToNextPageAsync()
+	end
+	return results
+end
+
+local function fetchItems(creator)
+	creator = creator or Config.CREATOR_NAME
+	status("Mengambil katalog " .. creator .. "...")
+	local ok, res = pcall(searchCatalog, creator)
+	if not ok then
+		warn("[ORNA] Search di server gagal (" .. tostring(res) .. "), coba lewat client...")
+		local player = Players:GetPlayers()[1] or Players.PlayerAdded:Wait()
+		ok, res = pcall(searchRemote.InvokeClient, searchRemote, player, creator, Config.INCLUDE_OFFSALE, Config.MAX_CATALOG_ITEMS)
+	end
+	if not ok or type(res) ~= "table" then
+		error("[ORNA] Tidak bisa mengambil katalog: " .. tostring(res))
+	end
+
+	local items = {}
+	for _, e in ipairs(res) do
+		local id = e.Id or e.id
+		local itemType = e.ItemType or e.itemType
+		if id and not excluded[id] and (itemType == nil or itemType == "Asset" or itemType == Enum.AvatarItemType.Asset) then
+			local t = normType(e.AssetType or e.assetType)
+			local name = e.Name or e.name
+			local price = e.Price or e.price
+			if not t or not name then
+				local info = productInfo(id)
+				if info then
+					t = t or assetTypeById[info.AssetTypeId]
+					name = name or info.Name
+					price = price or info.PriceInRobux
+				end
+			end
+			if t then
+				table.insert(items, { Id = id, Name = name or ("Item " .. id), Type = t, Price = price })
+			end
+		end
+	end
+	status(("Ditemukan %d item %s"):format(#items, creator))
+	return items
+end
+
+---------------------------------------------------------------------
+-- 2. Kelompokkan item ke slot outfit
+---------------------------------------------------------------------
+-- slot, AccessoryType, layered?, urutan layer (kecil = dekat badan)
+local SLOT = {
+	Shirt               = { slot = "classicShirt" },
+	Pants               = { slot = "classicPants" },
+	TShirt              = { slot = "classicTee" },
+
+	TShirtAccessory     = { slot = "top",    acc = "TShirt",     layered = true, order = 5 },
+	ShirtAccessory      = { slot = "top",    acc = "Shirt",      layered = true, order = 6 },
+	SweaterAccessory    = { slot = "top",    acc = "Sweater",    layered = true, order = 8 },
+	JacketAccessory     = { slot = "outer",  acc = "Jacket",     layered = true, order = 10 },
+	PantsAccessory      = { slot = "bottom", acc = "Pants",      layered = true, order = 3 },
+	ShortsAccessory     = { slot = "bottom", acc = "Shorts",     layered = true, order = 3 },
+	DressSkirtAccessory = { slot = "bottom", acc = "DressSkirt", layered = true, order = 4 },
+	LeftShoeAccessory   = { slot = "shoeL",  acc = "LeftShoe",   layered = true, order = 1 },
+	RightShoeAccessory  = { slot = "shoeR",  acc = "RightShoe",  layered = true, order = 1 },
+
+	HairAccessory       = { slot = "hair",   acc = "Hair" },
+	Hat                 = { slot = "extra",  acc = "Hat" },
+	FaceAccessory       = { slot = "extra",  acc = "Face" },
+	NeckAccessory       = { slot = "extra",  acc = "Neck" },
+	ShoulderAccessory   = { slot = "extra",  acc = "Shoulder" },
+	FrontAccessory      = { slot = "extra",  acc = "Front" },
+	BackAccessory       = { slot = "extra",  acc = "Back" },
+	WaistAccessory      = { slot = "extra",  acc = "Waist" },
+}
+
+local function groupItems(items)
+	local g = { top = {}, outer = {}, bottom = {}, shoeL = {}, shoeR = {}, hair = {}, extra = {},
+		classicShirt = {}, classicPants = {}, classicTee = {}, emote = {} }
+	for _, it in ipairs(items) do
+		if it.Type == "EmoteAnimation" then
+			table.insert(g.emote, it)
+		else
+			local s = SLOT[it.Type]
+			if s then
+				it.Slot = s
+				table.insert(g[s.slot], it)
+			end
+		end
+	end
+	-- classic dipakai kalau tidak ada layered
+	for _, it in ipairs(g.classicShirt) do table.insert(g.top, it) end
+	for _, it in ipairs(g.classicTee) do table.insert(g.top, it) end
+	for _, it in ipairs(g.classicPants) do table.insert(g.bottom, it) end
+	return g
+end
+
+---------------------------------------------------------------------
+-- 3. Body dasar (dikunci)
+---------------------------------------------------------------------
+local function baseDescription()
+	local desc
+	if Config.BASE_USER_ID and Config.BASE_USER_ID > 0 then
+		local ok, d = pcall(Players.GetHumanoidDescriptionFromUserId, Players, Config.BASE_USER_ID)
+		if ok then desc = d else warn("[ORNA] Gagal ambil avatar BASE_USER_ID, pakai default") end
+	end
+	if not desc then
+		desc = Instance.new("HumanoidDescription")
+		local s = Config.DEFAULT_SCALES
+		desc.HeightScale, desc.WidthScale, desc.DepthScale = s.Height, s.Width, s.Depth
+		desc.HeadScale, desc.BodyTypeScale, desc.ProportionScale = s.Head, s.BodyType, s.Proportion
+	end
+
+	-- buang semua pakaian & aksesori, simpan rambut base (opsional)
+	local keepHair = {}
+	for _, a in ipairs(desc:GetAccessories(true)) do
+		if a.AccessoryType == Enum.AccessoryType.Hair then table.insert(keepHair, a) end
+	end
+	desc:SetAccessories({}, true)
+	desc.Shirt, desc.Pants, desc.GraphicTShirt = 0, 0, 0
+	return desc, keepHair
+end
+
+local function accSpec(it)
+	return {
+		AssetId = it.Id,
+		AccessoryType = Enum.AccessoryType[it.Slot.acc],
+		IsLayered = it.Slot.layered == true,
+		Order = it.Slot.layered and it.Slot.order or nil,
+	}
+end
+
+local CLOTHING_ACC = {
+	[Enum.AccessoryType.TShirt] = true, [Enum.AccessoryType.Shirt] = true, [Enum.AccessoryType.Pants] = true,
+	[Enum.AccessoryType.Jacket] = true, [Enum.AccessoryType.Sweater] = true, [Enum.AccessoryType.Shorts] = true,
+	[Enum.AccessoryType.DressSkirt] = true,
+}
+local SHOE_ACC = { [Enum.AccessoryType.LeftShoe] = true, [Enum.AccessoryType.RightShoe] = true }
+
+-- Avatar ASLI (body, wajah, kepala, rambut, aksesori), hanya pakaiannya dilepas
+local function stripClothes(d, label)
+	local keep, hasShoes = {}, false
+	for _, acc in ipairs(d:GetAccessories(true)) do
+		if SHOE_ACC[acc.AccessoryType] then hasShoes = true end
+		if not CLOTHING_ACC[acc.AccessoryType] then table.insert(keep, acc) end
+	end
+	d.Shirt, d.Pants, d.GraphicTShirt = 0, 0, 0
+	return { desc = d, keep = keep, hasShoes = hasShoes, name = label }
+end
+
+local function memberDescription(username)
+	local okId, userId = pcall(Players.GetUserIdFromNameAsync, Players, username)
+	if not okId then warn("[ORNA] Username tidak ditemukan: " .. username) return nil end
+	local okD, d = pcall(Players.GetHumanoidDescriptionFromUserId, Players, userId)
+	if not okD then warn("[ORNA] Gagal ambil avatar " .. username) return nil end
+	return stripClothes(d, username)
+end
+
+local function sourceDescription(src)
+	local ok, d
+	if src.outfit then
+		ok, d = pcall(Players.GetHumanoidDescriptionFromOutfitId, Players, src.outfit)
+	elseif src.user then
+		ok, d = pcall(Players.GetHumanoidDescriptionFromUserId, Players, src.user)
+	end
+	if not ok or not d then warn("[ORNA] Gagal ambil avatar sumber " .. tostring(src.outfit or src.user)) return nil end
+	return stripClothes(d, "")
+end
+
+-- Pakaikan outfit ORNA: atasan (inner), outer, celana; sepatu ORNA hanya kalau member tidak punya sepatu
+local function buildMemberDescription(w, outfitItems)
+	local d = w.desc:Clone()
+	local accs = table.clone(w.keep)
+	for _, it in ipairs(outfitItems) do
+		local slot = it.Slot and it.Slot.slot
+		if it.Type == "Shirt" then d.Shirt = it.Id
+		elseif it.Type == "Pants" then d.Pants = it.Id
+		elseif it.Type == "TShirt" then d.GraphicTShirt = it.Id
+		elseif slot == "top" or slot == "outer" or slot == "bottom" then
+			table.insert(accs, accSpec(it))
+		elseif (slot == "shoeL" or slot == "shoeR") and not w.hasShoes then
+			table.insert(accs, accSpec(it))
+		end
+	end
+	d:SetAccessories(accs, true)
+	return d
+end
+
+
+local function buildDescription(base, baseHair, outfitItems, forceKeepHair)
+	local d = base:Clone()
+	local accs, hasHair = {}, false
+	for _, it in ipairs(outfitItems) do
+		if forceKeepHair and it.Type == "HairAccessory" then continue end
+		local t = it.Type
+		if t == "Shirt" then d.Shirt = it.Id
+		elseif t == "Pants" then d.Pants = it.Id
+		elseif t == "TShirt" then d.GraphicTShirt = it.Id
+		else
+			table.insert(accs, accSpec(it))
+			if t == "HairAccessory" then hasHair = true end
+		end
+	end
+	if not hasHair and (forceKeepHair or Config.KEEP_BASE_HAIR_IF_NO_ORNA_HAIR) then
+		for _, h in ipairs(baseHair) do table.insert(accs, h) end
+	end
+	d:SetAccessories(accs, true)
+	return d
+end
+
+---------------------------------------------------------------------
+-- 4. Rakit kombinasi outfit
+---------------------------------------------------------------------
+local function pick(list, i, stride)
+	if #list == 0 then return nil end
+	return list[((i - 1) * (stride or 1)) % #list + 1]
+end
+
+local function autoOutfits(g)
+	local rng = (Config.RANDOM_SEED and Config.RANDOM_SEED ~= 0) and Random.new(Config.RANDOM_SEED) or Random.new()
+	local outfits = {}
+	local count = Config.MAX_OUTFITS
+	local seen = {}
+	-- acak urutan item supaya kombinasi beda tiap Play
+	for _, list in pairs(g) do
+		for i = #list, 2, -1 do
+			local j = rng:NextInteger(1, i)
+			list[i], list[j] = list[j], list[i]
+		end
+	end
+
+	for i = 1, count do
+		local o = {}
+		local top = pick(g.top, i, 1)
+		local bottom = pick(g.bottom, i, 3)
+		if top then table.insert(o, top) end
+		-- dress/skirt panjang tetap boleh dipadu atasan
+		if bottom then table.insert(o, bottom) end
+		if #g.outer > 0 and rng:NextNumber() < Config.JACKET_CHANCE then
+			table.insert(o, pick(g.outer, i, 1))
+		end
+		local hair = pick(g.hair, i, 1)
+		if hair then table.insert(o, hair) end
+		local l, r = pick(g.shoeL, i, 1), pick(g.shoeR, i, 1)
+		if l then table.insert(o, l) end
+		if r then table.insert(o, r) end
+		if #g.extra > 0 and rng:NextNumber() < Config.EXTRA_ACCESSORY_CHANCE then
+			table.insert(o, g.extra[rng:NextInteger(1, #g.extra)])
+		end
+		local ids = {}
+		for _, it in ipairs(o) do table.insert(ids, it.Id) end
+		table.sort(ids)
+		local key = table.concat(ids, ",")
+		if #o > 0 and not seen[key] then
+			seen[key] = true
+			table.insert(outfits, o)
+		end
+	end
+	return outfits
+end
+
+local function manualOutfits(itemsById)
+	local outfits = {}
+	for _, ids in ipairs(Config.MANUAL_OUTFITS) do
+		local o = {}
+		for _, id in ipairs(ids) do
+			local it = itemsById[id]
+			if not it then
+				local info = productInfo(id)
+				local t = info and assetTypeById[info.AssetTypeId]
+				if t and SLOT[t] then
+					it = { Id = id, Name = info.Name, Type = t, Slot = SLOT[t] }
+				end
+			end
+			if it then table.insert(o, it) else warn("[ORNA] Item manual tidak dikenali: " .. id) end
+		end
+		if #o > 0 then table.insert(outfits, o) end
+	end
+	return outfits
+end
+
+---------------------------------------------------------------------
+-- 5. Emote → animasi
+---------------------------------------------------------------------
+local function animationIdForEmote(emoteId)
+	if Config.ANIMATION_FALLBACK[emoteId] then
+		return "rbxassetid://" .. Config.ANIMATION_FALLBACK[emoteId]
+	end
+	local ok, model = pcall(InsertService.LoadAsset, InsertService, emoteId)
+	if ok and model then
+		local anim = model:FindFirstChildWhichIsA("Animation", true)
+		local id = anim and anim.AnimationId
+		model:Destroy()
+		if id and id ~= "" then return id end
+	end
+	warn(("[ORNA] Animasi emote %d tidak bisa dibaca otomatis. Isi Config.ANIMATION_FALLBACK[%d]."):format(emoteId, emoteId))
+	return nil
+end
+
+local function setupEmotes(g)
+	local list = {}
+	if #Config.EMOTE_IDS > 0 then
+		for _, id in ipairs(Config.EMOTE_IDS) do
+			local found
+			for _, e in ipairs(g.emote) do if e.Id == id then found = e end end
+			if not found then
+				local info = productInfo(id)
+				found = { Id = id, Name = info and info.Name or ("Emote " .. id), Price = info and info.PriceInRobux }
+			end
+			table.insert(list, found)
+		end
+	else
+		list = g.emote
+	end
+
+	local n = 0
+	for _, e in ipairs(list) do
+		status("Membaca animasi: " .. e.Name)
+		local animId = animationIdForEmote(e.Id)
+		if animId then
+			n += 1
+			if e.Price == nil then
+				local info = productInfo(e.Id)
+				e.Price = info and info.PriceInRobux
+			end
+			local v = Instance.new("StringValue")
+			v.Name = ("Emote%02d"):format(n)
+			v.Value = animId
+			v:SetAttribute("AssetId", e.Id)
+			v:SetAttribute("DisplayName", e.Name)
+			v:SetAttribute("Price", e.Price or -1)
+			v.Parent = emotesFolder
+		end
+	end
+	return n
+end
+
+
+---------------------------------------------------------------------
+-- MODE AKUN: 1 akun acak, body+kepala dikunci, outfit dari saved outfit akun
+---------------------------------------------------------------------
+local BODY_LOCK = { "Head", "Torso", "LeftArm", "RightArm", "LeftLeg", "RightLeg", "Face",
+	"HeightScale", "WidthScale", "DepthScale", "HeadScale", "BodyTypeScale", "ProportionScale",
+	"HeadColor", "TorsoColor", "LeftArmColor", "RightArmColor", "LeftLegColor", "RightLegColor" }
+
+local function nameOf(id)
+	if not id or id == 0 then return "" end
+	local info = productInfo(id)
+	return info and string.lower(info.Name or "") or ""
+end
+local function isCrown(n) return n:find("8%-?%s?bit") ~= nil and n:find("crown") ~= nil end
+local function isHeadless(n) return n:find("headless") ~= nil end
+local function isKorblox(n) return n:find("korblox") ~= nil end
+
+local function accountSignature(base)
+	local sig, has = {}, { headless = false, korblox = false, crown = false }
+	if isHeadless(nameOf(base.Head)) then has.headless = true end
+	if isKorblox(nameOf(base.RightLeg)) or isKorblox(nameOf(base.LeftLeg)) then has.korblox = true end
+	for _, a in ipairs(base:GetAccessories(true)) do
+		local n = nameOf(a.AssetId)
+		if isCrown(n) or isHeadless(n) or isKorblox(n) then
+			table.insert(sig, a)
+			if isCrown(n) then has.crown = true end
+			if isHeadless(n) then has.headless = true end
+			if isKorblox(n) then has.korblox = true end
+		end
+	end
+	return sig, has
+end
+
+local function loadAccount(acc, count)
+	local ok, base
+	if acc.user then ok, base = pcall(Players.GetHumanoidDescriptionFromUserId, Players, acc.user)
+	else ok, base = pcall(Players.GetHumanoidDescriptionFromOutfitId, Players, acc.outfit) end
+	if not (ok and base) then return nil end
+	local sig, has = accountSignature(base)
+	if not (has.headless and has.korblox and has.crown) then return nil end
+	local descs = { base }
+	if count <= 1 then return descs end
+	local rr = Random.new()
+	local ids = table.clone(acc.outfits or {})
+	for i = #ids, 2, -1 do local j = rr:NextInteger(1, i); ids[i], ids[j] = ids[j], ids[i] end
+	for _, oid in ipairs(ids) do
+		if #descs >= count then break end
+		local okO, d = pcall(Players.GetHumanoidDescriptionFromOutfitId, Players, oid)
+		if okO and d then
+			for _, prop in ipairs(BODY_LOCK) do d[prop] = base[prop] end
+			local accs, seen = {}, {}
+			for _, a in ipairs(sig) do table.insert(accs, a); seen[a.AssetId] = true end
+			for _, a in ipairs(d:GetAccessories(true)) do
+				if not seen[a.AssetId] then
+					local n = nameOf(a.AssetId)
+					if not (isCrown(n) or isHeadless(n) or isKorblox(n)) then
+						table.insert(accs, a); seen[a.AssetId] = true
+					end
+				end
+			end
+			d:SetAccessories(accs, true)
+			table.insert(descs, d)
+		end
+	end
+	return descs
+end
+
+local function defaultDescription(kind)
+	local d = Instance.new("HumanoidDescription")
+	local skin = Config.DEFAULT_SKIN or Color3.fromRGB(241, 216, 202)
+	d.HeadColor, d.TorsoColor = skin, skin
+	d.LeftArmColor, d.RightArmColor, d.LeftLegColor, d.RightLegColor = skin, skin, skin, skin
+	if kind == "blocky" then -- blocky botak, kaos & celana pendek hitam
+		local a = {}
+		if (Config.BLOCKY_TEE or 0) > 0 then
+			table.insert(a, { AssetId = Config.BLOCKY_TEE, AccessoryType = Enum.AccessoryType.TShirt, IsLayered = true, Order = 5 })
+		end
+		if (Config.BLOCKY_SHORTS or 0) > 0 then
+			table.insert(a, { AssetId = Config.BLOCKY_SHORTS, AccessoryType = Enum.AccessoryType.Shorts, IsLayered = true, Order = 3 })
+		end
+		d:SetAccessories(a, true)
+		return d
+	end
+
+	d.Head = Config.HEADLESS_HEAD or 0
+	d.RightLeg = Config.KORBLOX_RIGHT_LEG or 0
+	local accs = {}
+	if (Config.CROWN_ACCESSORY or 0) > 0 then
+		table.insert(accs, { AssetId = Config.CROWN_ACCESSORY, AccessoryType = Enum.AccessoryType.Hat, IsLayered = false })
+	end
+	if kind == "headless_f" then
+		d.Torso = Config.FEMALE_TORSO or 0
+		d.RightArm = Config.FEMALE_RIGHT_ARM or 0
+		d.LeftArm = Config.FEMALE_LEFT_ARM or 0
+		d.WidthScale, d.DepthScale, d.BodyTypeScale, d.ProportionScale = 0.8, 0.85, 0, 0.3
+		if (Config.FEMALE_HAIR or 0) > 0 then
+			table.insert(accs, { AssetId = Config.FEMALE_HAIR, AccessoryType = Enum.AccessoryType.Hair, IsLayered = false })
+		end
+		if (Config.FEMALE_DRESS or 0) > 0 then
+			table.insert(accs, { AssetId = Config.FEMALE_DRESS, AccessoryType = Enum.AccessoryType.DressSkirt, IsLayered = true, Order = 4 })
+		end
+	else -- headless cowok
+		d.Shirt = Config.MALE_SHIRT or 0
+		d.Pants = Config.MALE_PANTS or 0
+		if (Config.MALE_HAIR or 0) > 0 then
+			table.insert(accs, { AssetId = Config.MALE_HAIR, AccessoryType = Enum.AccessoryType.Hair, IsLayered = false })
+		end
+	end
+	d:SetAccessories(accs, true)
+	return d
+end
+local function blockyDescription() return defaultDescription("blocky") end
+
+local dancersFolder = Instance.new("Folder")
+dancersFolder.Name = "Dancers"
+dancersFolder.Parent = root
+
+local buildRemote = Instance.new("RemoteFunction")
+buildRemote.Name = "BuildDancers"
+buildRemote.Parent = root
+
+local function makeRig(desc, name, parent)
+	local okRig, rig = pcall(Players.CreateHumanoidModelFromDescription, Players, desc, Enum.HumanoidRigType.R15)
+	if okRig and rig then
+		rig.Name = name
+		local hum = rig:FindFirstChildOfClass("Humanoid")
+		if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+		rig.Parent = parent
+		return true
+	end
+	warn("[ORNA] Gagal membuat rig: " .. tostring(rig))
+	return false
+end
+
+-- specs = { {gender="any"|"f"|"m", account="random"|"blocky"|userId}, ... }
+buildRemote.OnServerInvoke = function(player, specs, changeOutfits, location)
+	if type(location) == "string" and Locations.isValid(location) then
+		local ok, err = pcall(Locations.apply, location, STAGE_FLAT)
+		if not ok then warn("[ORNA] Gagal memuat lokasi " .. location .. ": " .. tostring(err)) end
+	end
+	dancersFolder:ClearAllChildren()
+	local n = #specs
+	local perDancer = 1
+	if changeOutfits then
+		perDancer = math.clamp(math.floor(Config.OUTFITS_PER_PLAY / math.max(1, n * 0.6)), 4, Config.OUTFITS_PER_PLAY)
+	end
+	local used = {}
+	for _, sp in ipairs(specs) do if type(sp.account) == "number" then used[sp.account] = true end end
+
+	for i, sp in ipairs(specs) do
+		local folder = Instance.new("Folder")
+		folder.Name = "D" .. i
+		local descs
+		if sp.account == "blocky" then
+			descs = { defaultDescription("blocky") }
+		elseif sp.account == "headless" or sp.account == "headless_m" then
+			descs = { defaultDescription("headless_m") }
+		elseif sp.account == "headless_f" then
+			descs = { defaultDescription("headless_f") }
+		elseif type(sp.account) == "table" and sp.account.username then
+			status(("Memuat avatar @%s..."):format(sp.account.username))
+			local okId, uid = pcall(Players.GetUserIdFromNameAsync, Players, sp.account.username)
+			if okId and uid then
+				local okD, d = pcall(Players.GetHumanoidDescriptionFromUserId, Players, uid)
+				if okD and d then
+					descs = { d }
+					print(("[ORNA] Penari %d: @%s (manual)"):format(i, sp.account.username))
+				end
+			end
+			if not descs then warn("[ORNA] Username tidak ditemukan: " .. sp.account.username) end
+		end
+		if not descs and sp.account ~= "blocky" and sp.account ~= "headless" and sp.account ~= "headless_m" and sp.account ~= "headless_f" then
+			local candidates = {}
+			if type(sp.account) == "number" then
+				for _, acc in ipairs(Config.ACCOUNT_POOL) do if acc.user == sp.account then table.insert(candidates, acc) end end
+			end
+			local rr = Random.new()
+			local rest = {}
+			for _, acc in ipairs(Config.ACCOUNT_POOL) do
+				if not used[acc.user] and (sp.gender == "any" or sp.gender == nil or acc.gender == sp.gender) then
+					table.insert(rest, acc)
+				end
+			end
+			for k = #rest, 2, -1 do local j = rr:NextInteger(1, k); rest[k], rest[j] = rest[j], rest[k] end
+			for _, acc in ipairs(rest) do table.insert(candidates, acc) end
+			for _, acc in ipairs(candidates) do
+				status(("Memuat avatar penari %d/%d..."):format(i, n))
+				descs = loadAccount(acc, perDancer)
+				if descs then
+					used[acc.user] = true
+					local num = 0
+					for k, a2 in ipairs(Config.ACCOUNT_POOL) do if a2 == acc then num = k end end
+					print(("[ORNA] Penari %d: Avatar %d (%s)"):format(i, num, acc.gender == "f" and "cewek" or "cowok"))
+					break
+				end
+			end
+			descs = descs or { blockyDescription() }
+		end
+		for k, d in ipairs(descs) do
+			status(("Merakit penari %d/%d — outfit %d/%d"):format(i, n, k, #descs))
+			makeRig(d, ("Outfit%02d"):format(k), folder)
+		end
+		folder.Parent = dancersFolder
+	end
+	status("Siap")
+	return #dancersFolder:GetChildren()
+end
+
+
+---------------------------------------------------------------------
+-- MODE OTOMATIS: ambil job dari dashboard
+---------------------------------------------------------------------
+local HttpService = game:GetService("HttpService")
+local function fetchJob()
+	local J = Config.JOB
+	if not (J and J.ENABLED) then return nil end
+	local url = ("https://api.github.com/repos/%s/contents/%s?ref=%s"):format(J.REPO, J.PATH, J.BRANCH or "main")
+	local headers = { Accept = "application/vnd.github.raw", ["X-GitHub-Api-Version"] = "2022-11-28" }
+	if J.TOKEN and J.TOKEN ~= "" then headers.Authorization = "Bearer " .. J.TOKEN end
+	local ok, res = pcall(HttpService.RequestAsync, HttpService, { Url = url, Method = "GET", Headers = headers })
+	if not ok or not res.Success then
+		warn("[ORNA] Gagal membaca job dashboard: " .. tostring(ok and res.StatusCode or res))
+		return nil
+	end
+	local okJ, job = pcall(HttpService.JSONDecode, HttpService, res.Body)
+	if not okJ or type(job) ~= "table" then warn("[ORNA] Job dashboard tidak valid") return nil end
+	print("[ORNA] Mode otomatis: job " .. tostring(job.id))
+	return job
+end
+-- job dari launchData deeplink (dikirim perekam otomatis), format ringkas:
+-- v1;d=15;f=111;b=60;p=100;D=d2,1,any,hm|c123,2,f,a5|d1,3,m,uNama
+local LAUNCH_ACC = { r = "random", b = "blocky", hm = "headless_m", hf = "headless_f" }
+local function decodeLaunch(s)
+	if type(s) ~= "string" or s:sub(1, 3) ~= "v1;" then return nil end
+	local job = { dancers = {} }
+	for k, v in s:sub(4):gmatch("(%a)=([^;]*)") do
+		if k == "d" then job.duration = tonumber(v)
+		elseif k == "i" then job.id = v
+		elseif k == "f" then
+			job.change = v:sub(1, 1) == "1"; job.brand = v:sub(2, 2) == "1"; job.products = v:sub(3, 3) == "1"
+		elseif k == "b" then job.brandPct = tonumber(v)
+		elseif k == "p" then job.productPct = tonumber(v)
+		elseif k == "s" then job.switchMode = tonumber(v)
+		elseif k == "l" then job.location = v
+		elseif k == "D" then
+			for part in v:gmatch("[^|]+") do
+				local e, pos, g, a = part:match("^([^,]*),([^,]*),([^,]*),(.*)$")
+				if e then
+					local emote = e:sub(1, 1) == "c" and { type = "catalog", id = tonumber(e:sub(2)) }
+						or { type = "default", index = tonumber(e:sub(2)) or 1 }
+					local acc = LAUNCH_ACC[a]
+					if not acc and a:sub(1, 1) == "a" and tonumber(a:sub(2)) then acc = { avatar = tonumber(a:sub(2)) }
+					elseif not acc and a:sub(1, 1) == "u" and #a > 1 then acc = { username = a:sub(2) } end
+					table.insert(job.dancers, { emote = emote, pos = tonumber(pos) or 2,
+						gender = (g == "f" or g == "m") and g or "any", account = acc or "random" })
+				end
+			end
+		end
+	end
+	return #job.dancers > 0 and job or nil
+end
+
+local function useJob(job)
+	root:SetAttribute("JobJson", HttpService:JSONEncode(job))
+	-- emote katalog dari job ikut dimuat
+	for _, d in ipairs(job.dancers or {}) do
+		if type(d.emote) == "table" and d.emote.type == "catalog" and tonumber(d.emote.id) then
+			table.insert(Config.EMOTE_IDS, tonumber(d.emote.id))
+		end
+	end
+end
+
+local currentJob = fetchJob()
+if currentJob then useJob(currentJob) end
+
+local function checkLaunch(player)
+	local okJ, jd = pcall(function() return player:GetJoinData() end)
+	local ld = okJ and type(jd) == "table" and jd.LaunchData or nil
+	if type(ld) == "string" and ld ~= "" then
+		local job = decodeLaunch(ld)
+		if not job and ld:sub(1, 2) == "j=" and Config.JOB and Config.JOB.REPO then
+			-- job terlalu panjang untuk launchData: ambil file job lewat GitHub
+			local saved = Config.JOB.PATH
+			Config.JOB.PATH = "video/jobs/" .. ld:sub(3):gsub("[^%w_-]", "") .. ".json"
+			local wasOn = Config.JOB.ENABLED
+			Config.JOB.ENABLED = true
+			job = fetchJob()
+			Config.JOB.PATH, Config.JOB.ENABLED = saved, wasOn
+		end
+		if job then
+			print("[ORNA] Mode otomatis dari launchData, penari: " .. #(job.dancers or {}))
+			useJob(job)
+		else
+			warn("[ORNA] launchData tidak dikenali: " .. ld:sub(1, 60))
+		end
+	end
+	root:SetAttribute("JobChecked", true)
+end
+Players.PlayerAdded:Connect(checkLaunch)
+for _, p in ipairs(Players:GetPlayers()) do task.spawn(checkLaunch, p) end
+
+---------------------------------------------------------------------
+-- MAIN
+---------------------------------------------------------------------
+local ok, err = pcall(function()
+	local items, g = {}, nil
+	if not (Config.ACCOUNT_MODE and Config.ACCOUNT_POOL and #Config.ACCOUNT_POOL > 0) then
+		items = fetchItems(Config.CREATOR_NAME)
+	end
+	local itemsById = {}
+	for _, it in ipairs(items) do itemsById[it.Id] = it end
+	g = groupItems(items)
+
+	-- emote dari toko emote (ORNA EMOTE)
+	local emoteItems = {}
+	if Config.EMOTE_CREATOR_NAME and Config.EMOTE_CREATOR_NAME ~= "" then
+		local okE, res = pcall(fetchItems, Config.EMOTE_CREATOR_NAME)
+		if okE then emoteItems = res else warn("[ORNA] Toko emote belum bisa dibaca: " .. tostring(res)) end
+	end
+	local ge = groupItems(emoteItems)
+	for _, e in ipairs(g.emote) do table.insert(ge.emote, e) end
+
+	local emoteCount = setupEmotes(ge)
+	if Config.USE_DEFAULT_DANCES_IF_EMPTY and (emoteCount == 0 or Config.ALWAYS_SHOW_DEFAULT_DANCES) then
+		for _, d in ipairs(Config.DEFAULT_DANCES) do
+			emoteCount += 1
+			local v = Instance.new("StringValue")
+			v.Name = ("Emote%02d"):format(emoteCount)
+			v.Value = "rbxassetid://" .. d.AnimationId
+			v:SetAttribute("AssetId", 0)
+			v:SetAttribute("DisplayName", d.Name)
+			v:SetAttribute("Price", -1)
+			v.Parent = emotesFolder
+		end
+	end
+	if emoteCount == 0 then
+		error("Tidak ada emote yang bisa diputar. Isi Config.EMOTE_IDS dan/atau Config.ANIMATION_FALLBACK.")
+	end
+
+	if Config.ACCOUNT_MODE and Config.ACCOUNT_POOL and #Config.ACCOUNT_POOL > 0 then
+		root:SetAttribute("AccountMode", true)
+	else
+		local outfits = (#Config.MANUAL_OUTFITS > 0) and manualOutfits(itemsById) or autoOutfits(g)
+		if #outfits == 0 then error("Tidak ada item pakaian " .. Config.CREATOR_NAME .. " yang ditemukan.") end
+
+		local base, baseHair = baseDescription()
+
+		-- daftar "pemakai": member ORNA (kalau diisi), kalau tidak pakai body dasar
+		local wearers = {}
+		local sources = {}
+		if Config.AVATAR_SOURCES and #Config.AVATAR_SOURCES > 0 then
+			sources = Config.AVATAR_SOURCES
+		elseif Config.AVATAR_POOL and #Config.AVATAR_POOL > 0 then
+			sources = table.clone(Config.AVATAR_POOL)
+			local rr = Random.new()
+			for i = #sources, 2, -1 do
+				local j = rr:NextInteger(1, i)
+				sources[i], sources[j] = sources[j], sources[i]
+			end
+		end
+		if #sources > 0 then
+			local want = (Config.AVATAR_SOURCES and #Config.AVATAR_SOURCES > 0) and #sources or Config.AVATARS_PER_PLAY
+			for _, src in ipairs(sources) do
+				if #wearers >= want then break end
+				status(("Mengambil avatar %d/%d..."):format(#wearers + 1, want))
+				local w = sourceDescription(src)
+				if w then table.insert(wearers, w) end
+			end
+		else
+			for _, name in ipairs(Config.MEMBER_USERNAMES) do
+				status("Mengambil avatar @" .. name .. "...")
+				local w = memberDescription(name)
+				if w then table.insert(wearers, w) end
+			end
+		end
+		local total = #outfits
+		if #wearers > 0 then total = math.max(#wearers, 1) end
+
+		for i = 1, total do
+			local items_ = outfits[(i - 1) % #outfits + 1]
+			local w = wearers[i]
+			status(("Merakit outfit %d/%d..."):format(i, total))
+			local desc
+			if w then
+				desc = buildMemberDescription(w, items_)
+			else
+				desc = buildDescription(base, baseHair, items_)
+			end
+			local okRig, rig = pcall(Players.CreateHumanoidModelFromDescription, Players, desc, Enum.HumanoidRigType.R15)
+			if okRig and rig then
+				rig.Name = ("Outfit%02d"):format(i)
+				local names = {}
+				for _, it in ipairs(items_) do
+					local sl = it.Slot and it.Slot.slot
+					if not w or sl == "top" or sl == "outer" or sl == "bottom"
+						or sl == "classicShirt" or sl == "classicPants" or sl == "classicTee" then
+						table.insert(names, it.Name)
+					end
+				end
+				rig:SetAttribute("ItemNames", table.concat(names, "  •  "))
+				rig:SetAttribute("Username", w and w.name or "")
+				local hum = rig:FindFirstChildOfClass("Humanoid")
+				if hum then hum.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None end
+				rig.Parent = rigsFolder
+			else
+				warn("[ORNA] Gagal membuat rig outfit " .. i .. ": " .. tostring(rig))
+			end
+		end
+	end
+
+	if not root:GetAttribute("AccountMode") and #rigsFolder:GetChildren() == 0 then error("Semua rig gagal dibuat.") end
+	status(("Siap: %d outfit, %d dance"):format(#rigsFolder:GetChildren(), emoteCount))
+	root:SetAttribute("Ready", true)
+end)
+
+if not ok then
+	status("ERROR: " .. tostring(err))
+	warn("[ORNA] " .. tostring(err))
+end
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBX46AA09BF94E146F381903651BAC7248B"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — CONFIG
+-- Ubah nilai di sini saja. Script lain tidak perlu disentuh.
+
+local Config = {}
+
+---------------------------------------------------------------------
+-- 1. SUMBER ITEM (otomatis dari katalog Roblox)
+---------------------------------------------------------------------
+Config.CREATOR_NAME = "ORNA KUY"     -- nama creator/grup persis seperti di Avatar Shop
+Config.INCLUDE_OFFSALE = true         -- ikutkan item yang sedang off-sale
+Config.MAX_CATALOG_ITEMS = 300        -- batas item yang diambil
+
+-- Nama toko emote di Roblox. Semua emote yang dipublish di sini otomatis masuk dropdown menu.
+Config.EMOTE_CREATOR_NAME = "ORNA EMOTE"
+Config.ALWAYS_SHOW_DEFAULT_DANCES = true   -- dance contoh Roblox tetap ada di dropdown
+
+-- Kosongkan = semua emote toko dipakai.
+-- Isi ID katalog emote kalau mau video khusus 1–2 dance, contoh: { 1234567890 }
+Config.EMOTE_IDS = {}
+
+-- Cadangan kalau animasi emote gagal dibaca otomatis.
+-- Format: [ID katalog emote] = ID animasi (rbxassetid) yang kamu upload.
+Config.ANIMATION_FALLBACK = {
+	-- [1234567890] = 9876543210,
+}
+
+-- Dance contoh kalau belum ada emote ORNA yang bisa diputar (animasi milik Roblox, boleh dipakai siapa saja)
+Config.USE_DEFAULT_DANCES_IF_EMPTY = true
+Config.DEFAULT_DANCES = {
+	{ Name = "Dance 1 (contoh)", AnimationId = 507771019 },
+	{ Name = "Dance 2 (contoh)", AnimationId = 507776043 },
+	{ Name = "Dance 3 (contoh)", AnimationId = 507777268 },
+}
+
+-- MEMBER ORNA: tulis username Roblox member yang avatarnya mau tampil.
+-- Avatar member dipakai ASLI (body, wajah, rambut, aksesori). Yang diganti hanya
+-- atasan (inner), outer/jaket, dan celana dengan item ORNA. Sepatu ORNA dipakai kalau member tidak punya sepatu.
+-- MODE AKUN (default)
+-- Setiap Play dipilih 1 akun acak yang memakai Headless + kaki Korblox + 8-Bit Royal Crown.
+-- Body, kepala, warna kulit, Headless, Korblox, dan crown DIKUNCI dari akun itu sampai Stop.
+-- Yang berganti tiap SWITCH_SECONDS hanya outfit dari saved outfit akun tersebut (tanpa item ORNA).
+Config.ACCOUNT_MODE = true
+Config.OUTFITS_PER_PLAY = 15            -- maksimal outfit per penari (otomatis dikurangi kalau penari banyak)
+Config.DEFAULT_CHANGE_OUTFITS = true    -- centang "Ganti pakaian" default
+-- AVATAR DEFAULT (menu: Default Blocky / Default Headless Cowok / Default Headless Cewek)
+Config.DEFAULT_SKIN = Color3.fromRGB(241, 216, 202)  -- kulit agak putih
+-- Blocky: kaos & celana pendek hitam (item resmi Roblox, layered)
+Config.BLOCKY_TEE = 18397864021         -- Roblox Black Tee
+Config.BLOCKY_SHORTS = 9174391966       -- Bermuda Shorts - Black
+Config.HEADLESS_HEAD = 15093053680      -- Headless Head (Roblox)
+Config.KORBLOX_RIGHT_LEG = 139607718    -- Korblox Deathspeaker Right Leg (Roblox)
+Config.CROWN_ACCESSORY = 10159600649    -- 8-Bit Royal Crown (Roblox, limited, ada aura)
+-- Headless cowok: jas hitam full + rambut messy hitam
+Config.MALE_SHIRT = 7152084540          -- Black Suit w/ Grey Vest | No Gloves [+]
+Config.MALE_PANTS = 7152037997          -- Black Suit w/ Grey Vest [-]
+Config.MALE_HAIR = 6594911228           -- Messy Popular Boy Hair in Black
+-- Headless cewek: dress putih + rambut putih panjang + body slim
+Config.FEMALE_DRESS = 17318370923       -- White elegant dress (layered)
+Config.FEMALE_HAIR = 6536308118         -- Long White Hair
+Config.FEMALE_TORSO = 86499666          -- Woman Torso
+Config.FEMALE_RIGHT_ARM = 86499698      -- Woman Right Arm
+Config.FEMALE_LEFT_ARM = 86499716       -- Woman Left Arm
+Config.FACE_FLIP = false                -- true kalau penari masih membelakangi kamera
+Config.MOBILE_PORTRAIT = true          -- di HP/tablet layar otomatis portrait
+Config.SHOW_PORTRAIT_GUIDE = true       -- gelapkan area di luar bingkai 9:16 (dipotong saat edit)
+Config.ACCOUNT_POOL = {
+	{ user = 9921605504, gender = "f", outfits = { 6316836300762563,6084674984716604,5011250655396752,4628480596896631,4636948564281086,5007514138316243,5760218621631303,6347759251543013,6602902202015553,5943349854941722,6128866834265899,6737141117845243,4891923165832003,5371453607338695,6183390939828389,6729957951805161,6150125072987480,5363933642142835,5438341208583414,5371326640088881 } },
+	{ user = 8163964117, gender = "m", outfits = { 6038618610955552,4962207855567362,5816529163070446,5543426339154252,4821146480671895,5799484179624065,5811730610081356,6486634483759633,5645945959693447,5033601592442148,5593061057494683,5369113539383838,4879598415895271,5572658189766915,5832072875015407,6534821573021474,5365169376381868,5055113243024458,6616093182013341,4963940346944932 } },
+	{ user = 159900836, gender = "m", outfits = { 5114821779112537,5608976414748644,5983016281610246,5558477824353807,5410270101872485,5201228008140835,5785831045800487,5988755580154598,6422732851115682,6480963197619911,6705627262035688,5016837132344471,4998766082301780,5469355745177153,4927763994623185,4853450791186571,6072245837670666,6033307237105594,6467154409640095,5231858403450002 } },
+	{ user = 1385257070, gender = "m", outfits = { 5969425171989639,4645883435865969,6541882731996522,4966487347903642,5086859689586550,4587988901482680,5374163438249318,5017751509142941,6225123987601356,6252367825607835,5271001778473500,6561899597858836,5050511049443536,6421076725237761,5899478407512824,6397039759590811,4608374976121326,4585098112724364,6569838862128700,4508884686884779 } },
+	{ user = 10486488263, gender = "m", outfits = { 6591823294212746,5076714299518507,6243797079680666,5546784052652891 } },
+	{ user = 3181935827, gender = "f", outfits = { 6650181675695141,6691679817963837,5370087709831895,6334302022157765,6573898453513400,5847555849780950,5950845346016140,4524693627285835,6228927601135905,5248295913826237,5732447963965399,6705990359642059,4841590563183485,5052662076859082,5776017439056590,5968170900244006,6495747609371011,6086196770736716,5181696328242358,5803106719285663 } },
+	{ user = 231784714, gender = "f", outfits = { 4653130961260909,5667963496057400,5954739774085417,4577152579942943,4653043922975647,6397539105132601,4935000818987802,6704506907718979,5300026302544977,6054226070901643,6216932803880567,6461342861965594,6576924109595561,5733277982233383,6018852119410713,4743088389086740,5279418583032365,3070480235752018,890280318669536,2834696089586136 } },
+	{ user = 11741286724, gender = "f", outfits = { 6016921690018463,4590976174618412,6133898041525431,6310727088245706,4922358430701703,5358096772428260,5672387079594198,4941539356627031,5641041777597110 } },
+	{ user = 1660299264, gender = "m", outfits = { 6635813696782426,5429220530312818,5348982733219418,5616409181044039,5025072342632601,5632818099568039,5750062675761715,6493546543529485,5310473162331941 } },
+	{ user = 4217207425, gender = "f", outfits = { 4583535423357964,4753842746050382,5848893885303319,5054426762785554,5602454157354837,6058549512740442,5632358123861755,5617339959626806,5378158882317352,5747850933282483,5514574044907782,5914856631821173,6362716935728240,5351986261663356,6225417132700980,4807911476558810,6151115122474131,5084034133424440,6349148684015240,4653037306281943 } },
+	{ user = 3329323776, gender = "m", outfits = { 5021790277822920,6101668865774667,4652349947868282,6697762608500134,6692948996538646,4919127017946921,5812388384835868,6462613328510733,5720770426537564,4750401755638332,4847728536289762,4868773489072797,6419468139119817,5227736380309850,5940357119648719,6319831519263695,6428513924797910,5740213689396197,5083333790022572,4586102943500936 } },
+	{ user = 3750285658, gender = "m", outfits = { 6498305898169513,6648978559695110,5594565842274082,4612537003460565,6450755446884490,6659234343141916,5483793636372172,5930253460906690,6000258897090262,5165196543845413,5822344043617259,5605843276355581,5892394133293002,6276292129146642,5411692275360215,6291332654357748,4571294400831502,6076634866502040,6161755724184892,5047268930667666 } },
+	{ user = 5832960583, gender = "m", outfits = { 6381780529749275,6553138885507667,5585200165212196,6152709529702335,6302327727828369 } },
+	{ user = 4957269799, gender = "m", outfits = { 5637444745515604,6466223261711291,5446692382017195,4740760025445745,6670930241179755,6613573950326888,5548441998490925,6476667664326817,5761396498739305,6543501261809690,6633984932090129,4639878385338925,6451828659849360,5080813264351187,5747987902842252,4584822921047719,5612922632330031,4776798166920312,5050378194621577,5962836149704931 } },
+	{ user = 561916971, gender = "m", outfits = { 6580649401768827,4626373275843037,4714969828839133,6418180783924422,5515891035197351,5754557333534947,5383958147107265,4867106358162578,522589020267661,927519794069294,1156758756764695,508942677668326,1434262103958335,1952609317404534,593198612363741,1044575776922122,181212635081150,157697878558956,4232296608211174,1523158557116452 } },
+	{ user = 5451183347, gender = "m", outfits = { 6701911424149500,5943451493100146,6100961913797085,6154261130246975,6095429943495026,6632045029245554,4642602104037834,6426009709945510,5718155101328946,6291117776990517,6487837086871186,6433500959588710,6680969176225624,6369269607481998,5165809758396629,6729673185533749,6674476155686384,6503681748885418,5771974372996349,5086317163199472 } },
+	{ user = 140826900, gender = "m", outfits = { 5178757270769082,5218511987449986,6610604422387172,4828489317993445,6551814547974820,6038868439401781,4623969533812368,4518155121683972,5509270428519498,6278015834276369,5740062971953443,4956844797791633,5083463545141740,6015959713145174,5430838910108604,6726919454358562,5323662936650607,6592130862755646,5072084360088925,6219070780138413 } },
+	{ user = 1139057386, gender = "m", outfits = { 6214701859254392,4898350189685316,6056723305822247,6010804903120678,5862237247245452,4557105778012957,6485681413868820,5843157849173512,5009964349009484,6242138284724709,6297181125484425,5684043300490672,6383587817107338,6515654377886211,5132538754791464,5145713247137210,4878498003569393,6103604552156006,6433091637620960,4892058940782065 } },
+	{ user = 5759790271, gender = "m", outfits = { 5673882028936029,6149375365176068,5958492483429435,5579456128285743,6151166235474409,5094912869542072,6550252484683465,5441647745873169,6276014972649300,6462578923070159,6319371743753871,4665321910931479,6750867672005386,5423434934917280,6706217976691942,4698587181265112,4534696347205197 } },
+	{ user = 30722033, gender = "m", outfits = { 6232544620064567,6624966210634517,4785972581898102,4792333437078272,4768370637055853,5222985159031638,4368966880423429,2893195875702525,3102127130120570,2446080007322578 } },
+	{ user = 5561145858, gender = "m", outfits = { 4826853406541851,5456692636544227,5938812075639909,6439745359016798,6292033447196627,4807733576373288,6682100000792283,4848553122512335,6267951017904536,6178233336220726,6384466162060677,6214406907228217,4666536653396459,4892530019050188,4872997589949326,5949285429739732,6212320909199029,4971136830552340,5175080179614667,4771008692298090 } },
+	{ user = 5230523280, gender = "m", outfits = { 4880620807738214,6420026582145737,6007724141914930,5344083743845535,5635055747017519,6345813454628417,5363827774148392,4708814398458585,5957689380773856,6713055334259480,5931073627134580,1609978310006219,482669469101863,3192666916473191,1318786336254206,3905044575565150,1806111810863188 } },
+	{ user = 5439122868, gender = "m", outfits = { 5371146774006168,6683626255484633,4599859279174357,5279423143176541,6460277335459400,5948935182342980,4504086759993941,5541399326569152,5926293796434534,5577846248755018,5709123687182711,4532069836746270,5675773674541587,4741715833464195,3075805582228745,487877601824189,152824099584,28304846782 } },
+	{ user = 715176158, gender = "f", outfits = { 6474843253224480,5302665337383137,4572868136205624,5627290128193366,5877787909039691,3734768968195058,2524910065020928,1780833017510857,192178337646504,1684885846880856,2479803802677314,311220349331174,1731097128179481,265831551800108,4258118760262689,461611795030438,56323271046009,4312258898750488,1078472141436043,3970252752299513 } },
+	{ user = 12816569, gender = "f", outfits = { 4553435009839530,5980115476018396,5551072312154432,4891313332200553,4933717413146733,6393353477322506,4649138011703986,6266013998779582,5619183081734825,6182228611282260,6065658634716241,6414519128103373,4921378640426177,5271593178649229,5913611209123986,4639705269886789,4921301017202746,6597914681849283,4659097819113687,6450853665702478 } },
+	{ user = 3545787718, gender = "m", outfits = { 5521392035782548,5021150469936012,5660066685899189,6449096863113489,6276351384881032,6129764061488679,4918990841029885,6606690983300330,5176842472650937,6268541377319124,5127446904719177,5196957592307511,5219420974469642,6535835596664554,5571621363633828,5734030105957946,5299319984559691,5820549585742936,6206864282250364,6193777628521488 } },
+	{ user = 1926337058, gender = "m", outfits = { 6162959687787089,4685563809489568,5485696648765657,6427874726222814,6187893485744542,5520396070009196,5168740473018730,6448158427064086,6242406308959093,5085417009330839,5003866819595134,4523019142720811,6229982976123572,5505681103321559,4882683878768596,6615738898237025,4959044264550300,4986723388863329,6390712598139546,6122311497631148 } },
+	{ user = 5180530400, gender = "m", outfits = { 6517617598558122,6464653441158810,5784025219058922,5258601013349864,5084780098653469,5384701641078880,6065388593606206,5871833947777924,5607353630991791,4609100249253163,6011650340620637,5850748799279065,6695405087194603,6108510903732063,5449235124078935,6397054508654709,6382620371229818,5954062896350819,6416189583441470,4878673682617275 } },
+	{ user = 3271854601, gender = "m", outfits = { 4528767978931682,6175131990052936,4653730115751604,5823786367252085,5979734939229349,4523444027743893,4751331017520497,6742654116321080,5858746585325067,4806402006385879,4873628996850146,6130869494697189,6466710716657255,5375005673601032,4648501968065039,5821164783921312,6616257152822144,5494199719525146,4749375179457144,6606241142936824 } },
+	{ user = 7297725585, gender = "m", outfits = { 4939501347220674,6332538310151098,6326039659360354,6531853954418643,6406020449535083,5110011395569785,4651728412357361,5405166954521027,5033937110090873,5188493173939119,6222294257240194,4852803950119012,6570150412770611,5544016484178693,6723412726115621,6453194963422225,5991566697956911,4752549676831813,4536891065503265,4882018175762795 } },
+	{ user = 3944934351, gender = "m", outfits = { 4995671751813764,6063213423282692,4884684462573181,4831084478968705,5374715278879689,5746602970409150,5982050142214095,5868935953001441,5103785527862198,6123209494765106,5366516063156855,5214397423416516,6379446685032191,5663403388118837,5407309284046025,6061884184574528,5973162656085488,5975308250678072,5856554876729612,5479210517846014 } },
+	{ user = 3359956495, gender = "m", outfits = { 4733755481075545,4641134324102731,6582179533928917,4999059041198717,6225572549900828,6268156227407516,5982342652301955,6674961549783563,5625026733613624,5070819737355627,5322392294406407,6402760417957909,5760698717511770,6748355615383992,6026812974639986,6057873774337478,6398591094653429,5037396437992656,5795417013443175,4840774905028613 } },
+	{ user = 3843673182, gender = "f", outfits = { 6675293105907700,5822434071066389,6088009950144968,4646361145039421,5655251612625385,5741187152709671,5889596110429006,5928046847186576,5969173080050767,5696608536710442,6036550892992333,4958895685242001,5953749218960106,5128694070100316,4684520372330600,5516957707784532,6085220101942505,6401816935877164,6386201037122023,5715438375420829 } },
+	{ user = 5308930318, gender = "m", outfits = { 6063838116963263,5994414330592156,6750216598121868,6129749572564649,4956308375178828,6656679693256421,4896311141245149,5820448713853378,5160089050729792,5342285005754094,4563343009864032,5428456660418647,5991498047382965,5496905829175904,4866282020993826,6045762497366286,6141828548063886,6612718478142327,4825306660048067,6235106113576078 } },
+	{ user = 8852785885, gender = "m", outfits = { 6147033280310712,6269340087168576,4780432545150260,4992838863597252,6009611777012390,6424661518337582,6647356212519589,5542131303186628,6062192103557863,6396879232601195,5349131326286049,6490363557419208,6411559964413664,5244893582563299,6214440259579741,4774806362837934,5727664364190162,5666868930615458,4668341678181308,6468534860885185 } },
+	{ user = 192994113, gender = "f", outfits = { 4909234643361500,6245924663335275,5324892879720485,3789580732076003,2570676541304620,969310285412786 } },
+	{ user = 2540812232, gender = "m", outfits = { 5021466170587072,5855952451989960,6288577810784998,10345996469,10226869772,10185157426,10143493068,10136498715,9734923739,9627804362,9507641324,9503688640,9428615602,9427354611,9426094876,9379055360,9071023028,8785087545,7964907772,7950200100 } },
+	{ user = 5283588781, gender = "m", outfits = { 6287118243981064,5540500158403365,4544206004763881,5163515220622556,4678615652770266,5615945905594001,5486982643937309,5811245891427448,6327288050892278,4570471855661281,5528828066317629,5514590570732072,6745271842740293,4847028462642017,4802135853544072,5508865718956889,4594272778104992,6191475743330786,4777468308065535,4522526179144251 } },
+	{ user = 4904992450, gender = "f", outfits = { 5593943245964269,5580865183061214,5398771029641634,5598669540077651,5950576514118106,5037448221608891,4530265952635487,6474137659667273,6309144659218413,5259399339760306,6134967547168488,5885710995060833,5932346707583524,4540282474867913,5852365808508353,6285318080078562,6510797766339662,4919298483002865,5441996605682949,5046721668713691 } },
+	{ user = 4505103310, gender = "m", outfits = { 4659509603048603,6464219768584807,4926548249374029,6489162558097074,5182134843404936,5334765209133781,4907164256880892,5276859240499264,5820030616552106,6483734404939876,5876109262144996,5947886400751597,5132635587820271,4760195289197139,4609537824855327,6241903304788867,6160728157030206,5919938973495636,5201613199386200,2115553293640518 } },
+	{ user = 10980490991, gender = "m", outfits = { 6640709628863018,4649354854018385,6408674438156165,4842856949000517,4932174187988178,6656976071245413,4620172275629112,5410396608671171,6366651030696115,6276457156267259,6345756991668606,6613852459698144,6537428173774790,6587195347068556,5880117868567099,6233937017043573,6503585136261012,5620467823009060,5628544656318633,6364966155378439 } },
+	{ user = 10102224479, gender = "m", outfits = { 6431515663663706,5431316361443595,6336605231093302,6322770521726094,4545234920093832,6367943716712364,5693138649749718,4872380120820977,5319325487777166,5353013759729266,5987993099695717,4816351781662171,5395423584800108,6022612322658935,6039238014616390,4833038436759295,5787550273470450,5425749905354960,4653966805323490,4878323725102077 } },
+	{ user = 10747840230, gender = "f", outfits = { 5539084655229864,5440155522559497,6498897361514232,5039887553797385,5922671036595215,5090787559081190,5204033856169284,5645501221205865,4904735919014427,5662082226293927,6471981582229002,5311130894309082,5266161833801070,5301464927210904,5674063001881571,6310348942791138,6059720918591875,4524811181323500,5154008452250685,5429345512161608 } },
+	{ user = 1533621635, gender = "f", outfits = { 5693122112079970,6046739868929085,4766546767477750,5585735503666855,5043881244662390,5216381096534272,5830215385258650,6391436043839288,4603430925504770,5130378596167710,5155688786275006,5054751111037874,5479155115647963,5179748412311481,6274474500772320,4870964473518794,5657524552856721,5264793233875268,5728599430809959,6505267166772658 } },
+	{ user = 339137189, gender = "m", outfits = { 5164334917306971,6629686173967360,5787862906158607,5358478522689906,6181424722904834,4878375824537094,5122419875240789,6335063913423818,6195162273903071,6402047322321940,5965718897424271,5989480308729076,6326377939381319,4758049971210325,5302110449091024,5789415028285006,5667915553280239,4670136704633580,5691170695823819,5432776470081150 } },
+	{ user = 3008465852, gender = "m", outfits = { 4915792369398281,6572764581135724,5785557113077824,5918941573568999,6002746719823042,5630213956395479,5292866108158808,6473734940174005,6379898586673262,4739449451963898,6515220696085509,4994378043765458,6230505775259584,5512373356350528,5614508681787111,4846065624499121,5360336417461024,4576234009726382,5554751934850691,4540890164905135 } },
+	{ user = 2366920170, gender = "m", outfits = { 6357609867557022,5137723728064851,5230590876663560,6285501949074756,5985077291099729,6266318573247960,5865097917385348,5914098273902223,5809195120386484,4758861895048290,6172465499808168,5043966064138703,4871724055537112,6415041465493929,5032319344122143,5141368389499540,5572557205378424,4913705952543868,6694935503698573,5708637473386320 } },
+	{ user = 6093672062, gender = "f", outfits = { 4778254610640280,5742048029255173,4603054856843605,6693010891555590,5758079805166023,4689857832634581,6197072456810263,5792828011796080,4522732708714934,5990408485785783,4812787077591270,6326474373225076,5342135161277124,5701807889257197,6328651344916493,5540041042967138,6087061623678796,5886166481719317,6465347393904740,4630500304033374 } },
+	{ user = 5369686203, gender = "f", outfits = { 4911824926486889,5967013629386548,4903120946325625,5411194990359569,4856866688141490,5237682870709062,4889707849733603,5258395692722027,6202659382282638,5846988260103032,4714669704683028,6165123775243847,6456431504125492,4516981073100230,4899172851769603,6459985262599513,6042101868843604,4546793732583438,5437448632375447,6584087573226659 } },
+}
+
+Config.MEMBER_USERNAMES = {
+	-- "username1", "username2", "username3",
+}
+Config.SHOW_USERNAME = false            -- true = tampilkan @username di layar
+
+-- Outfit manual (opsional). Kalau diisi, outfit otomatis diganti dengan ini.
+-- Tiap outfit = daftar ID item ORNA KUY. Contoh:
+-- { {111, 222, 333}, {444, 555} }
+Config.MANUAL_OUTFITS = {}
+
+-- Item yang tidak mau dipakai (ID katalog)
+Config.EXCLUDE_IDS = {}
+
+---------------------------------------------------------------------
+-- 2. BODY TERKUNCI
+---------------------------------------------------------------------
+-- UserId akun yang body/kulit/wajahnya dipakai sebagai patokan semua outfit.
+-- 0 = body default Roblox. Isi dengan UserId akunmu atau akun model.
+Config.BASE_USER_ID = 0
+Config.KEEP_BASE_HAIR_IF_NO_ORNA_HAIR = true
+
+-- Dipakai kalau BASE_USER_ID = 0 (proporsi standar yang rapi untuk dance)
+Config.DEFAULT_SCALES = {
+	Height = 1.0, Width = 0.9, Depth = 0.9, Head = 1.0,
+	BodyType = 0.0, Proportion = 0.0,
+}
+
+---------------------------------------------------------------------
+-- 3. OUTFIT OTOMATIS
+---------------------------------------------------------------------
+Config.MAX_OUTFITS = 12          -- jumlah kombinasi outfit yang dibuat
+Config.JACKET_CHANCE = 1.0       -- peluang outfit pakai outer/jaket (kalau ada)
+Config.EXTRA_ACCESSORY_CHANCE = 0.6
+Config.RANDOM_SEED = 0           -- 0 = acak tiap Play, angka lain = kombinasi tetap
+
+---------------------------------------------------------------------
+-- 4. TIMING
+---------------------------------------------------------------------
+-- Lokasi ("studio"). Yang tidak dipilih tidak tampil sama sekali (ringan). Mobil garasi: impor GarageCars.fbx (opsional).
+Config.LOCATIONS = {
+	{ key = "ocean", name = "Lautan Piano" },
+	{ key = "garage", name = "Garasi Malam" },
+}
+
+Config.SWITCH_SECONDS = 2        -- ganti outfit tiap N detik (1-4, bisa diubah di menu/dashboard)
+Config.DANCE_SECONDS = 20        -- ganti dance tiap N detik (kalau emote > 1)
+Config.START_DELAY = 3           -- jeda sebelum mulai (siapkan OBS)
+
+---------------------------------------------------------------------
+-- 5. PANGGUNG
+---------------------------------------------------------------------
+-- Taruh Part bernama "OrnaStage" di Workspace untuk menentukan posisi & arah.
+-- Kalau tidak ada, avatar berdiri di titik (0, lantai, 0) menghadap -Z.
+Config.STAGE_PART_NAME = "OrnaStage"
+
+---------------------------------------------------------------------
+-- 6. KAMERA DRONE
+---------------------------------------------------------------------
+-- t = detik, angle = derajat mengitari avatar (0 = depan), dist = jarak,
+-- height = tinggi kamera dari pinggang, fov = zoom lensa.
+Config.CAMERA_KEYS = {
+	{ t = 0,  angle = -25, dist = 9.2, height = 4.2, fov = 48 },
+	{ t = 3,  angle = 8,   dist = 6.6,  height = 3.4, fov = 44 },  -- mendekat
+	{ t = 6,  angle = 40,  dist = 7.9,  height = 5.2, fov = 48 },
+	{ t = 9,  angle = 0,   dist = 12.3,   height = 7.5, fov = 52 },  -- menjauh naik
+	{ t = 12, angle = -35, dist = 7.5,  height = 2.6, fov = 45 },  -- agak rendah
+	{ t = 16, angle = -25, dist = 9.2, height = 4.2, fov = 48 },  -- kembali (loop)
+}
+-- Seberapa jauh avatar digeser ke bawah layar (0 = tengah, 0.5 = cukup jauh ke bawah).
+-- Supaya kepala berada di bawah stiker toko & kartu produk.
+Config.FRAME_LOWER = 0.3
+-- SUTRADARA KAMERA: shot lebar (semua penari) lebih sering, sesekali zoom ke 1 penari atau 2 penari.
+-- Saat pindah ke penari lain, kamera mundur dulu lalu masuk lagi supaya halus.
+Config.CAMERA = {
+	WIDE_SECONDS = 6,          -- lama shot lebar
+	CLOSE_SECONDS = 4,         -- lama shot zoom (solo / berdua)
+	TRANSITION_SECONDS = 2.2,  -- lama perpindahan antar shot
+	TRANSITION_ZOOM_OUT = 3.5, -- seberapa jauh mundur saat pindah fokus
+	CLOSE_DIST = 6.8,          -- jarak zoom paling dekat
+}
+Config.CAMERA_SHAKE = 0.08       -- goyang halus ala drone (0 = mati)
+Config.LOOK_HEIGHT = 0.6         -- titik fokus di atas pinggang
+
+---------------------------------------------------------------------
+-- 7. TAMPILAN
+---------------------------------------------------------------------
+Config.SHOP_LABEL = "ORNA KUY"
+Config.CALL_TO_ACTION = "Cari \"ORNA KUY\" di Avatar Shop"
+Config.CARD_POSITION = "top"     -- "top" atau "side"
+Config.SHOW_OUTFIT_NAMES = true  -- tampilkan nama item outfit di bawah
+Config.FLASH_ON_SWITCH = true
+Config.SPARKLES_ON_SWITCH = true
+Config.ACCENT = Color3.fromRGB(255, 92, 168)
+
+---------------------------------------------------------------------
+-- 8. MENU, STIKER TOKO & KARTU PRODUK
+---------------------------------------------------------------------
+Config.SHOW_MENU = true                 -- menu pilih emote sebelum mulai
+Config.MAX_DANCERS = 6
+Config.BRAND_TITLE = "ORNA EMOTE"
+Config.BRAND_CAPTION = "emote viral tiktok animasi"
+-- Upload logo ORNA lewat Asset Manager (Import → gambar), lalu tempel ID-nya di sini.
+-- 0 = tampilkan logo teks sementara.
+Config.LOGO_IMAGE_ID = 138075710302021
+Config.DEFAULT_SHOW_BRAND = true        -- centang stiker toko default
+Config.BRAND_WIDTH_PERCENT = 60         -- lebar stiker toko (100 = ujung kiri ke kanan bingkai portrait)
+Config.PRODUCT_SIZE_PERCENT = 100       -- ukuran kartu produk (100 = ukuran sekarang)
+Config.DEFAULT_SHOW_PRODUCTS = true     -- centang kartu produk default
+-- Jarak posisi avatar (studs). Grid:  4 5 6 (belakang) / 1 2 3 (depan)
+Config.POSITION_SPACING_X = 4
+Config.POSITION_SPACING_Z = 4
+Config.POSITION_FORWARD = 3            -- geser semua posisi maju ke arah kamera (studs)
+
+---------------------------------------------------------------------
+-- 10. MODE OTOMATIS (dashboard GitHub → HP cloud merekam)
+---------------------------------------------------------------------
+-- Kalau ENABLED, game membaca pengaturan dari dashboard (file video/current.json di repo mesin),
+-- melewati menu, tampil portrait, lalu langsung mulai.
+-- TOKEN = fine-grained token GitHub KHUSUS BACA (Contents: Read-only) untuk repo mesin.
+-- Aman karena script server tidak pernah dikirim ke pemain.
+Config.JOB = {
+	ENABLED = false,
+	REPO = "afriyoe/orna-emote-maker",
+	PATH = "video/current.json",
+	BRANCH = "main",
+	TOKEN = "",
+}
+
+---------------------------------------------------------------------
+-- 9. RIAK AIR DI KAKI
+---------------------------------------------------------------------
+Config.RIPPLES = true            -- riak melingkar tiap kaki menyentuh air
+Config.RIPPLE_SIZE = 7           -- diameter riak terbesar (studs)
+Config.RIPPLE_RINGS = 3          -- jumlah lingkaran per langkah
+Config.RIPPLE_COLOR = Color3.fromRGB(225, 240, 255)
+Config.SPLASH = true             -- percikan butir air kecil
+Config.FOOT_TOUCH_HEIGHT = 0.35  -- seberapa dekat kaki ke air dianggap menyentuh
+
+return Config
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXB64D1A1A77C8406EB622EA4160693A41"><Properties><string name="Name">Locations</string><ProtectedString name="Source"><![CDATA[--[[ ORNA KUY — pilihan lokasi ("studio")
+Lokasi yang tidak dipakai tidak pernah tampil (disimpan di ServerStorage / tidak dibangun), jadi tetap ringan.
+  ocean  = Lautan Piano (dunia bawaan di Workspace)
+  garage = Garasi Malam (dibangun script saat dipilih; mobil dari model impor "GarageCars" kalau ada)
+]]
+local Lighting = game:GetService("Lighting")
+local ServerStorage = game:GetService("ServerStorage")
+
+local Locations = {}
+Locations.LIST = {
+	{ key = "ocean", name = "Lautan Piano" },
+	{ key = "garage", name = "Garasi Malam" },
+}
+
+local OCEAN_NAMES = { "OrnaSkyWorld", "GrandPiano", "SakuraTree" }
+local CAR_MODEL_NAME = "GarageCars"
+local applied = nil
+
+local function hiddenFolder()
+	local f = ServerStorage:FindFirstChild("OrnaHiddenWorld")
+	if not f then
+		f = Instance.new("Folder")
+		f.Name = "OrnaHiddenWorld"
+		f.Parent = ServerStorage
+	end
+	return f
+end
+
+-- model mobil impor: nama apa pun yang diawali "GarageCars" (mis. "GarageCars tekstur asli"),
+-- atau model mana saja yang berisi part bernama CarA_... / CarB_...
+local function isCarModel(m)
+	if not (m:IsA("Model") or m:IsA("Folder")) then return false end
+	if m.Name:find("^" .. CAR_MODEL_NAME) then return true end
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") and (d.Name:find("^CarA_") or d.Name:find("^CarB_")) then return true end
+	end
+	return false
+end
+
+local function scanCars(container)
+	for _, ch in ipairs(container:GetChildren()) do
+		if ch.Name ~= "OrnaLocationActive" and isCarModel(ch) then return ch end
+	end
+	return nil
+end
+
+-- simpan model mobil impor di ServerStorage supaya tidak muncul di lokasi lain
+function Locations.init()
+	local cars = scanCars(workspace)
+	if cars then cars.Parent = hiddenFolder() end
+	for _, ch in ipairs(workspace:GetChildren()) do
+		if (ch:IsA("Model") or ch:IsA("Folder")) and ch.Name:find("^GarageWorld") then ch.Parent = hiddenFolder() end
+	end
+end
+
+local function findCars()
+	return scanCars(hiddenFolder()) or scanCars(ServerStorage) or scanCars(workspace)
+end
+
+local function hideOcean()
+	local hf = hiddenFolder()
+	for _, n in ipairs(OCEAN_NAMES) do
+		local o = workspace:FindFirstChild(n, true)
+		if o then o.Parent = hf end
+	end
+	for _, ch in ipairs(workspace:GetChildren()) do
+		if (ch:IsA("Model") or ch:IsA("Folder")) and ch.Name ~= "OrnaShowcase" then
+			local p = ch:FindFirstChildWhichIsA("BasePart", true)
+			if p and (p.Name:find("^Piano_") or p.Name:find("^Sakura_")) then ch.Parent = hf end
+		end
+	end
+	pcall(function() workspace.Terrain:Clear() end)
+	for _, c in ipairs(workspace.Terrain:GetChildren()) do
+		if c:IsA("Clouds") then c.Enabled = false end
+	end
+end
+
+local function clearLighting()
+	for _, c in ipairs(Lighting:GetChildren()) do
+		if c:IsA("Sky") or c:IsA("Atmosphere") or c:IsA("PostEffect") then c:Destroy() end
+	end
+end
+
+---------------------------------------------------------------------
+-- alat bantu bangun
+---------------------------------------------------------------------
+local function new(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+
+-- cermin terhadap bidang lantai y = Y (untuk pantulan aspal basah)
+local function mirrorCF(cf, Y)
+	local x, y, z, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+	return CFrame.new(x, 2 * Y - y, z, r00, -r01, r02, -r10, r11, -r12, r20, -r21, r22)
+end
+
+local function mirrorPart(p, Y, parent)
+	local c = p:Clone()
+	for _, ch in ipairs(c:GetChildren()) do ch:Destroy() end
+	c.CFrame = mirrorCF(p.CFrame, Y)
+	c.CastShadow = false
+	c.Name = "Refl_" .. p.Name
+	c.Parent = parent
+	return c
+end
+
+local function graffiti(parent, cf, w, h, text, color, font, rot)
+	local board = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+		Size = Vector3.new(w, h, 0.05), CFrame = cf, Name = "Graffiti" }, parent)
+	local g = new("SurfaceGui", { Face = Enum.NormalId.Front, PixelsPerStud = 24, LightInfluence = 0.55, Brightness = 1.2,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud }, board)
+	new("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = text, TextScaled = true,
+		Font = font or Enum.Font.PermanentMarker, TextColor3 = color, TextStrokeTransparency = 0.35,
+		TextStrokeColor3 = Color3.fromRGB(20, 10, 25), Rotation = rot or 0 }, g)
+	return board
+end
+
+local function stripes(part, face)
+	local g = new("SurfaceGui", { Face = face, PixelsPerStud = 20, LightInfluence = 1,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud }, part)
+	local f = new("Frame", { Size = UDim2.fromScale(1, 1), BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1) }, g)
+	local keys, n = {}, 9
+	local Y, B = Color3.fromRGB(235, 185, 20), Color3.fromRGB(18, 18, 18)
+	for i = 0, n - 1 do
+		local c = (i % 2 == 0) and Y or B
+		table.insert(keys, ColorSequenceKeypoint.new(i / n, c))
+		table.insert(keys, ColorSequenceKeypoint.new(math.min((i + 1) / n - 0.001, 1), c))
+	end
+	keys[#keys] = ColorSequenceKeypoint.new(1, keys[#keys].Value)
+	new("UIGradient", { Color = ColorSequence.new(keys), Rotation = 45 }, f)
+end
+
+---------------------------------------------------------------------
+-- mobil
+---------------------------------------------------------------------
+local CAR_STYLE = {
+	Body = function(p, car)
+		-- model bertekstur (SurfaceAppearance / TextureID dari impor): biarkan tekstur aslinya
+		if p:FindFirstChildOfClass("SurfaceAppearance") or (p:IsA("MeshPart") and p.TextureID ~= "") then return end
+		p.Material = Enum.Material.SmoothPlastic; p.Color = car.paint; p.Reflectance = 0.28
+	end,
+	Glass = function(p) p.Material = Enum.Material.Glass; p.Color = Color3.fromRGB(8, 9, 12); p.Reflectance = 0.35 end,
+	Black = function(p) p.Material = Enum.Material.Plastic; p.Color = Color3.fromRGB(16, 16, 19) end,
+	Tire = function(p) p.Material = Enum.Material.Rubber; p.Color = Color3.fromRGB(18, 18, 18) end,
+	Rim = function(p, car) p.Material = Enum.Material.Metal; p.Color = car.rim end,
+	Head = function(p) p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(255, 244, 225) end,
+	Tail = function(p) p.Material = Enum.Material.Neon; p.Color = Color3.fromRGB(255, 25, 30) end,
+	Glow = function(p, car) p.Material = Enum.Material.Neon; p.Color = car.glow end,
+	Accent = function(p, car) p.Material = Enum.Material.SmoothPlastic; p.Color = car.accent end,
+}
+
+local CAR_LENGTH = 13.5 -- studs (mobil ±4.6 m; avatar R15 ±5 studs ≈ 1,75 m) (avatar R15 ±5 studs)
+
+local function headlightBeam(parent, from, dir, model)
+	-- bidang sorot dihapus (terlihat aneh); cukup cahaya lampu + kilau neon
+end
+
+local function placeImportedCar(src, prefix, car, target, parent)
+	local m = Instance.new("Model")
+	m.Name = prefix
+	local body, head
+	local minY = math.huge
+	for _, d in ipairs(src:GetDescendants()) do
+		if d:IsA("BasePart") then
+			local refl = false -- lantai garasi kini padat: salinan pantulan tidak dipakai
+			local own = d.Name:find("^" .. prefix .. "_")
+			if own then
+				local c = d:Clone()
+				for _, ch in ipairs(c:GetChildren()) do if not ch:IsA("SurfaceAppearance") then ch:Destroy() end end
+				c.Anchored, c.CanCollide, c.CanQuery = true, false, false
+				local key = c.Name:match("_(%a+)$")
+				if CAR_STYLE[key] then CAR_STYLE[key](c, car) end
+				if refl then c.CastShadow = false end
+				c.Parent = m
+				if own then
+					minY = math.min(minY, c.Position.Y - c.Size.Y / 2)
+					if key == "Body" then body = c elseif key == "Head" then head = c end
+				end
+			end
+		end
+	end
+	if not body then m:Destroy() return nil end
+	local fwd = head and (head.Position - body.Position) * Vector3.new(1, 0, 1) or Vector3.new(0, 0, -1)
+	if fwd.Magnitude < 0.01 then fwd = Vector3.new(0, 0, -1) end
+	local ground = Vector3.new(body.Position.X, minY, body.Position.Z)
+	m.WorldPivot = CFrame.lookAt(ground, ground + fwd.Unit)
+	m.Parent = parent
+	local _, size = m:GetBoundingBox()
+	local len = math.max(size.X, size.Z)
+	if len > 0 then m:ScaleTo(m:GetScale() * CAR_LENGTH / len) end
+	m:PivotTo(target)
+	return m
+end
+
+local function placeBlockCar(car, target, parent, Y)
+	-- cadangan kalau model mobil belum diimpor: mobil sederhana dari part
+	local m = new("Model", { Name = "BlockCar" }, parent)
+	local function part(size, cf, color, mat, refl)
+		local p = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, Size = size, CFrame = target * cf,
+			Color = color, Material = mat or Enum.Material.SmoothPlastic, Reflectance = refl or 0 }, m)
+		mirrorPart(p, Y, m)
+		return p
+	end
+	part(Vector3.new(6, 2.4, 15), CFrame.new(0, 2.0, 0), car.paint, nil, 0.2)
+	part(Vector3.new(5.2, 1.9, 6.5), CFrame.new(0, 4.1, 1.2), Color3.fromRGB(8, 9, 12), Enum.Material.Glass, 0.3)
+	for _, z in ipairs({ -4.8, 4.6 }) do
+		for _, x in ipairs({ -2.9, 2.9 }) do
+			local w = part(Vector3.new(0.9, 2.5, 2.5), CFrame.new(x, 1.25, z) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(18, 18, 18))
+			w.Shape = Enum.PartType.Cylinder
+		end
+	end
+	local hl = part(Vector3.new(4.6, 0.5, 0.2), CFrame.new(0, 2.3, -7.5), Color3.fromRGB(255, 244, 225), Enum.Material.Neon)
+	new("SpotLight", { Face = Enum.NormalId.Front, Range = 45, Angle = 55, Brightness = 5 }, hl)
+	headlightBeam(hl, hl.Position - target.RightVector * 1.8, target.LookVector, m)
+	headlightBeam(hl, hl.Position + target.RightVector * 1.8, target.LookVector, m)
+	local g = part(Vector3.new(6.2, 0.15, 13), CFrame.new(0, 0.35, 0), car.glow, Enum.Material.Neon)
+	new("PointLight", { Range = 16, Brightness = 4, Color = car.glow }, g)
+	return m
+end
+
+---------------------------------------------------------------------
+-- GARASI MALAM
+---------------------------------------------------------------------
+local WORLD_NAME = "GarageWorld"
+
+local function findWorld()
+	for _, c in ipairs({ hiddenFolder(), ServerStorage, workspace }) do
+		for _, ch in ipairs(c:GetChildren()) do
+			if (ch:IsA("Model") or ch:IsA("Folder")) and ch.Name:find("^" .. WORLD_NAME) then return ch end
+		end
+	end
+	return nil
+end
+
+-- tempatkan model bangunan hasil impor memakai penanda Ref_O / Ref_B (10 studs ke belakang) / Ref_R (10 studs ke kanan)
+local function placeWorld(src, stageFlat, parent)
+	local m = src:Clone()
+	m.Name = "World"
+	local function find(n) for _, d in ipairs(m:GetDescendants()) do if d:IsA("BasePart") and d.Name == n then return d end end end
+	local o, b, r = find("Ref_O"), find("Ref_B"), find("Ref_R")
+	if not (o and b and r) then m:Destroy() return nil end
+	local po, back, right = o.Position, (b.Position - o.Position), (r.Position - o.Position)
+	local scale = 10 / back.Magnitude
+	local up = right.Unit:Cross(back.Unit)
+	if up.Y < 0 then up = -up end
+	m.Parent = parent
+	if m:IsA("Folder") then
+		local mm = Instance.new("Model"); mm.Name = "World"
+		for _, ch in ipairs(m:GetChildren()) do ch.Parent = mm end
+		m:Destroy(); m = mm; m.Parent = parent
+	end
+	m.WorldPivot = CFrame.fromMatrix(po, right.Unit, up)
+	m:ScaleTo(m:GetScale() * scale)
+	m:PivotTo(CFrame.fromMatrix(stageFlat.Position, -stageFlat.RightVector, stageFlat.UpVector))
+	for _, d in ipairs(m:GetDescendants()) do
+		if d:IsA("BasePart") then
+			d.Anchored, d.CanQuery = true, false
+			d.CanCollide = d.Name == "World_Floor"
+			if d.Name:find("^Ref_") then d:Destroy()
+			elseif d.Name == "World_City" then
+				d.CastShadow = false
+				local tex = d:IsA("MeshPart") and d.TextureID or ""
+				if tex ~= "" then
+					-- sisi part yang menghadap kamera
+					local look = stageFlat.LookVector
+					local best, bestDot = Enum.NormalId.Front, -2
+					for _, nid in ipairs(Enum.NormalId:GetEnumItems()) do
+						local dir = d.CFrame:VectorToWorldSpace(Vector3.FromNormalId(nid))
+						if dir:Dot(look) > bestDot then best, bestDot = nid, dir:Dot(look) end
+					end
+					local g = new("SurfaceGui", { Face = best, LightInfluence = 0, Brightness = 1.15, SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud, PixelsPerStud = 4 }, d)
+					new("ImageLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Image = tex }, g)
+					d.Transparency = 1
+				end
+			elseif d.Name:find("^Wet_") then
+				d.Material = Enum.Material.SmoothPlastic; d.Color = Color3.fromRGB(34, 33, 38)
+				d.Reflectance = 0.14; d.CastShadow = false
+			end
+		end
+	end
+	return m
+end
+
+-- cahaya lembut di lantai (tanpa sudut kotak): lapisan kapsul bertumpuk + gradasi memudar
+local function softGlow(parent, cf, sx, sz, color, strength, fadeAlong)
+	local p = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+		Size = Vector3.new(sx, 0.05, sz), CFrame = cf }, parent)
+	local g = new("SurfaceGui", { Face = Enum.NormalId.Top, LightInfluence = 0, Brightness = strength or 1.5,
+		SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud, PixelsPerStud = 12 }, p)
+	local layers = 6
+	for k = 1, layers do
+		local t = k / layers
+		local f = new("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromScale(t, fadeAlong and (0.4 + 0.6 * t) or t), BackgroundColor3 = color,
+			BackgroundTransparency = 1 - 0.16, BorderSizePixel = 0 }, g)
+		new("UICorner", { CornerRadius = UDim.new(0.5, 0) }, f)
+		if fadeAlong then
+			new("UIGradient", { Rotation = 90, Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(0.3, 0.4), NumberSequenceKeypoint.new(0.7, 0.5), NumberSequenceKeypoint.new(1, 1) }) }, f)
+		end
+	end
+	return p
+end
+
+local function carLights(m, target, car, parent)
+	-- lampu depan menyorot ke lantai di depan mobil (tidak menyilaukan penari) + lampu bawah neon lembut
+	local cf, size = m:GetBoundingBox()
+	local len, wid = math.max(size.X, size.Z), math.min(size.X, size.Z)
+	local f, rt, upv = target.LookVector, target.RightVector, target.UpVector
+	local base = target.Position
+	local rot = target - target.Position
+	for _, s in ipairs({ -1, 1 }) do
+		local p = base + f * (len / 2 - 0.7) + rt * s * wid * 0.32 + upv * 2.0
+		local aim = (f - upv * 0.32).Unit
+		local holder = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+			Size = Vector3.new(0.2, 0.2, 0.2), CFrame = CFrame.lookAt(p, p + aim) }, parent)
+		-- cahaya lampu sungguhan (pudar alami di aspal), tanpa bentuk tempelan
+		new("SpotLight", { Face = Enum.NormalId.Front, Range = 34, Angle = 56, Brightness = 6, Color = Color3.fromRGB(255, 240, 220), Shadows = true }, holder)
+		new("PointLight", { Range = 3, Brightness = 2, Color = Color3.fromRGB(255, 240, 220) }, holder)
+	end
+	-- garis neon tipis tepat di bawah tepi bodi
+	local function strip(center, sizeV)
+		return new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Material = Enum.Material.Neon,
+			Color = car.glow, Size = sizeV, CFrame = CFrame.new(center) * rot }, parent)
+	end
+	for _, s in ipairs({ -1, 1 }) do
+		strip(base + rt * s * (wid / 2 - 0.15) + upv * 0.18, Vector3.new(0.12, 0.06, len * 0.8))
+	end
+	strip(base + f * (len / 2 - 0.4) + upv * 0.18, Vector3.new(wid * 0.8, 0.06, 0.12))
+	strip(base - f * (len / 2 - 0.4) + upv * 0.18, Vector3.new(wid * 0.8, 0.06, 0.12))
+	-- pendar bawah mobil memakai cahaya sungguhan: panel tak terlihat di bawah bodi yang menyinari aspal ke bawah
+	-- (cahaya permukaan memudar halus di tepi, tidak ada sudut kotak)
+	local panel = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+		Size = Vector3.new(wid * 0.8, 0.1, len * 0.8), CFrame = rot + base + upv * 0.55 }, parent)
+	new("SurfaceLight", { Face = Enum.NormalId.Bottom, Range = 5, Angle = 120, Brightness = 9, Color = car.glow, Shadows = false }, panel)
+	for _, sx in ipairs({ -1, 1 }) do
+		for _, sz in ipairs({ -1, 1 }) do
+			local lp = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+				Size = Vector3.new(0.2, 0.2, 0.2), CFrame = CFrame.new(base + rt * sx * (wid / 2 - 0.3) + f * sz * len * 0.3 + upv * 0.3) }, parent)
+			new("PointLight", { Range = 5.5, Brightness = 4, Color = car.glow, Shadows = false }, lp)
+		end
+	end
+end
+
+local function buildGarage(stageFlat)
+	local Y = stageFlat.Position.Y
+	local model = new("Model", { Name = "OrnaLocationActive" }, nil)
+	local deco = new("Folder", { Name = "Deco" }, model)
+	-- koordinat dari sudut kamera: cx = kanan layar, back = menjauhi kamera (penari di sekitar back 0)
+	local function L(cx, y, back, yawDeg)
+		return stageFlat * CFrame.new(-cx, y, back) * CFrame.Angles(0, math.rad(yawDeg or 0), 0)
+	end
+	local function P(size, cf, color, mat, props)
+		local p = new("Part", { Anchored = true, CanCollide = false, CanQuery = false, Size = size, CFrame = cf,
+			Color = color, Material = mat or Enum.Material.Concrete }, deco)
+		if props then for k, v in pairs(props) do p[k] = v end end
+		return p
+	end
+	local function boxXYZ(x0, x1, b0, b1, z0, z1, color, mat)
+		return P(Vector3.new(x1 - x0, z1 - z0, b1 - b0), L((x0 + x1) / 2, (z0 + z1) / 2, (b0 + b1) / 2), color, mat)
+	end
+
+	-- 1) bangunan bertekstur (impor GarageWorld.fbx); kalau belum diimpor -> versi sederhana dari part
+	local worldSrc = findWorld()
+	local world = worldSrc and placeWorld(worldSrc, stageFlat, model)
+	if not world then
+		local C = Color3.fromRGB(70, 68, 72)
+		boxXYZ(-70, 70, -40, 70, -1, 0, Color3.fromRGB(40, 40, 44), Enum.Material.Asphalt).CanCollide = true
+		boxXYZ(-40, -12, 24, 25.5, 0, 16, C); boxXYZ(-12, 44, 24, 25.5, 0, 12, C); boxXYZ(-41.5, -40, -12, 25.5, 0, 16, C)
+		boxXYZ(-41.5, -11.5, 2, 25.5, 16, 17.6, Color3.fromRGB(55, 53, 57)); boxXYZ(-41.5, -12, 2, 3.4, 14.6, 16, C)
+		for _, pc in ipairs({ { -27, 3.6 }, { -12.8, 22.8 } }) do boxXYZ(pc[1] - 1.2, pc[1] + 1.2, pc[2] - 1.2, pc[2] + 1.2, 0, 16, Color3.fromRGB(90, 88, 90)) end
+		graffiti(deco, L(0, 6, 23.9), 19, 8, "ORNA", Color3.fromRGB(235, 228, 240))
+	end
+
+	-- 2) lampu: tabung plafon, neon merah, lampu jalan, papan EXIT
+	for _, cx in ipairs({ -34, -24, -15 }) do
+		for _, back in ipairs({ 8, 19 }) do
+			local tube = P(Vector3.new(6, 0.3, 0.3), L(cx, 15.75, back), Color3.fromRGB(235, 240, 255), Enum.Material.Neon, { CastShadow = false })
+			new("SurfaceLight", { Face = Enum.NormalId.Bottom, Range = 20, Brightness = 1.6, Angle = 120, Color = Color3.fromRGB(225, 232, 255) }, tube)
+			P(Vector3.new(6.4, 0.25, 0.7), L(cx, 16.0, back), Color3.fromRGB(60, 60, 64), Enum.Material.Metal, { CastShadow = false })
+		end
+	end
+	for _, nn in ipairs({ { -25.6, 9, 3.6 }, { -11.4, 9, 22.8 }, { -31, 13.4, 23.7 } }) do
+		local horiz = nn[3] > 23
+		local neon = P(horiz and Vector3.new(4.5, 0.25, 0.25) or Vector3.new(0.25, 5, 0.25), L(nn[1], nn[2], nn[3]),
+			Color3.fromRGB(255, 25, 55), Enum.Material.Neon, { CastShadow = false })
+		new("PointLight", { Range = 16, Brightness = 2.2, Color = Color3.fromRGB(255, 40, 70) }, neon)
+	end
+	local pole = P(Vector3.new(0.6, 26, 0.6), L(40, 13, 22), Color3.fromRGB(120, 122, 126), Enum.Material.Metal)
+	P(Vector3.new(0.4, 0.4, 5), L(40, 26, 19.6), Color3.fromRGB(120, 122, 126), Enum.Material.Metal)
+	local lamp = P(Vector3.new(1.4, 0.45, 2.2), L(40, 25.7, 17), Color3.fromRGB(240, 245, 255), Enum.Material.Neon, { CastShadow = false })
+	new("SpotLight", { Face = Enum.NormalId.Bottom, Range = 60, Angle = 80, Brightness = 2.5, Color = Color3.fromRGB(220, 230, 255), Shadows = true }, lamp)
+	local exitSign = P(Vector3.new(3.6, 1.2, 0.35), L(-39.7, 13, 10) * CFrame.Angles(0, math.rad(-90), 0), Color3.fromRGB(20, 150, 60), Enum.Material.Neon)
+	graffiti(deco, exitSign.CFrame * CFrame.new(0, 0, -0.2), 3.2, 1.0, "EXIT", Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+	new("PointLight", { Range = 8, Brightness = 1.5, Color = Color3.fromRGB(60, 255, 120) }, exitSign)
+
+	-- 3) pagar kawat di atas dinding kanan + tanaman merambat
+	local FENCE = Color3.fromRGB(62, 64, 70)
+	for cx = -12, 44, 7 do P(Vector3.new(0.3, 8.4, 0.3), L(cx, 16.6, 24.75), FENCE, Enum.Material.Metal) end
+	P(Vector3.new(56, 0.25, 0.25), L(16, 20.7, 24.75), FENCE, Enum.Material.Metal)
+	for i = 0, 34 do
+		local cx = -11.2 + i * 1.6
+		P(Vector3.new(0.06, 11.3, 0.06), L(cx, 16.5, 24.75) * CFrame.Angles(0, 0, math.rad(45)), FENCE, Enum.Material.Metal, { CastShadow = false })
+		P(Vector3.new(0.06, 11.3, 0.06), L(cx, 16.5, 24.75) * CFrame.Angles(0, 0, math.rad(-45)), FENCE, Enum.Material.Metal, { CastShadow = false })
+	end
+	for i, sv in ipairs({ { -7, 12.6 }, { 12, 12.7 }, { 37, 12.6 }, { 43, 12.6 }, { -20, 17.6 }, { -36, 17.7 } }) do
+		P(Vector3.new(3.5 + i % 3, 1.3, 1.8), L(sv[1], sv[2], 24.2), Color3.fromRGB(32, 46, 28), Enum.Material.Grass, { Shape = Enum.PartType.Ball })
+		P(Vector3.new(0.25, 3.5, 0.25), L(sv[1] + 0.6, sv[2] - 2, 23.85), Color3.fromRGB(30, 44, 26), Enum.Material.Grass)
+	end
+
+	-- 4) detail dinding: pipa, talang, panel listrik, APAR, ventilasi, CCTV, papan parkir
+	local PIPE = Color3.fromRGB(84, 88, 92)
+	P(Vector3.new(28, 0.6, 0.6), L(-26, 15.7, 23.4), PIPE, Enum.Material.Metal, { Shape = Enum.PartType.Cylinder })
+	for _, cx in ipairs({ -39.2, 13.5, 42.5 }) do
+		local h = cx < -12 and 15.5 or 11.5
+		P(Vector3.new(h, 0.55, 0.55), L(cx, h / 2, 23.45) * CFrame.Angles(0, 0, math.pi / 2), PIPE, Enum.Material.Metal, { Shape = Enum.PartType.Cylinder })
+		for yy = 2, h - 1, 3 do P(Vector3.new(0.8, 0.2, 0.7), L(cx, yy, 23.55), Color3.fromRGB(55, 57, 60), Enum.Material.Metal) end
+	end
+	P(Vector3.new(3.2, 4.4, 0.7), L(38.4, 5.2, 23.5), Color3.fromRGB(110, 114, 110), Enum.Material.Metal)
+	P(Vector3.new(0.18, 0.18, 0.1), L(39.6, 6.9, 23.1), Color3.fromRGB(40, 255, 90), Enum.Material.Neon, { CastShadow = false })
+	P(Vector3.new(1.6, 2.2, 0.6), L(41.3, 4.4, 23.55), Color3.fromRGB(140, 140, 132), Enum.Material.Metal)
+	P(Vector3.new(1.8, 3.0, 0.9), L(-21, 3, 23.4), Color3.fromRGB(150, 18, 18), Enum.Material.SmoothPlastic)
+	P(Vector3.new(2.2, 0.6, 0.6), L(-21, 2.9, 23.0) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(200, 25, 25), Enum.Material.SmoothPlastic, { Shape = Enum.PartType.Cylinder })
+	local cam1 = P(Vector3.new(0.7, 0.7, 1.6), L(-25.4, 14, 2.1) * CFrame.Angles(math.rad(-25), math.rad(-30), 0), Color3.fromRGB(215, 215, 215), Enum.Material.SmoothPlastic)
+	P(Vector3.new(0.12, 0.12, 0.1), cam1.CFrame * CFrame.new(0.2, 0.2, -0.82), Color3.fromRGB(255, 20, 20), Enum.Material.Neon, { CastShadow = false })
+	P(Vector3.new(0.25, 8, 0.25), L(-17, 4, 21.5), Color3.fromRGB(140, 140, 145), Enum.Material.Metal)
+	local pSign = P(Vector3.new(2.2, 2.2, 0.12), L(-17, 9, 21.5), Color3.fromRGB(25, 70, 170), Enum.Material.SmoothPlastic)
+	graffiti(deco, pSign.CFrame * CFrame.new(0, 0, -0.07), 1.8, 1.8, "P", Color3.new(1, 1, 1), Enum.Font.GothamBlack)
+
+	-- 5) aset kecil lantai: garis parkir, panah, stopper, kerucut, ban, palet, drum, sampah, daun, noda oli, tutup got
+	for _, cx in ipairs({ -17, -3, 3, 17 }) do
+		P(Vector3.new(0.3, 0.02, 15), L(cx, 0.01, 15), Color3.fromRGB(175, 175, 170), Enum.Material.SmoothPlastic, { CastShadow = false, Transparency = 0.2 })
+	end
+	P(Vector3.new(1.1, 0.02, 6), L(5, 0.01, -10, -35), Color3.fromRGB(205, 205, 200), Enum.Material.SmoothPlastic, { CastShadow = false, Transparency = 0.1 })
+	P(Vector3.new(2.6, 0.02, 2.6), L(5, 0.01, -10, -35) * CFrame.new(0, 0, 3.2) * CFrame.Angles(0, math.rad(45), 0), Color3.fromRGB(205, 205, 200),
+		Enum.Material.SmoothPlastic, { CastShadow = false, Transparency = 0.1 })
+	for _, cx in ipairs({ -10, 10 }) do
+		P(Vector3.new(5, 0.45, 0.9), L(cx, 0.22, 22.8), Color3.fromRGB(115, 112, 108), Enum.Material.Concrete)
+		P(Vector3.new(1.1, 0.47, 0.92), L(cx - 1.6, 0.23, 22.8), Color3.fromRGB(225, 185, 30), Enum.Material.SmoothPlastic)
+		P(Vector3.new(1.1, 0.47, 0.92), L(cx + 1.6, 0.23, 22.8), Color3.fromRGB(225, 185, 30), Enum.Material.SmoothPlastic)
+	end
+	local function cone(cx, back)
+		P(Vector3.new(1.5, 0.14, 1.5), L(cx, 0.07, back), Color3.fromRGB(28, 28, 28), Enum.Material.Rubber)
+		for k = 0, 5 do
+			local rr = 1.0 - k * 0.14
+			P(Vector3.new(0.4, rr, rr), L(cx, 0.34 + k * 0.38, back) * CFrame.Angles(0, 0, math.pi / 2),
+				(k == 2 or k == 3) and Color3.fromRGB(230, 230, 230) or Color3.fromRGB(250, 90, 20), Enum.Material.SmoothPlastic, { Shape = Enum.PartType.Cylinder })
+		end
+	end
+	cone(-22, 5); cone(-24.5, 8); cone(24, 3)
+	for k = 0, 2 do
+		P(Vector3.new(1.0, 3.0, 3.0), L(40.5, 0.5 + k, 20.5), Color3.fromRGB(20, 20, 20), Enum.Material.Rubber, { Shape = Enum.PartType.Cylinder })
+	end
+	for k = 0, 4 do P(Vector3.new(0.85, 0.14, 3.8), L(-37.6 + k * 0.9, 0.55, 19), Color3.fromRGB(115, 86, 52), Enum.Material.WoodPlanks) end
+	for _, z in ipairs({ 17.5, 19, 20.5 }) do P(Vector3.new(4.4, 0.45, 0.55), L(-35.8, 0.22, z), Color3.fromRGB(95, 72, 44), Enum.Material.WoodPlanks) end
+	P(Vector3.new(2.4, 2.2, 2.4), L(-36.2, 1.72, 19, 12), Color3.fromRGB(130, 98, 56), Enum.Material.WoodPlanks)
+	for _, b in ipairs({ { 18, -5 }, { -21, 11 }, { 20, 15 } }) do
+		P(Vector3.new(3.6, 2.6, 2.6), L(b[1], 1.8, b[2]) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(88, 42, 28), Enum.Material.CorrodedMetal, { Shape = Enum.PartType.Cylinder })
+	end
+	P(Vector3.new(2.1, 1.9, 2.1), L(-31, 0.95, 22), Color3.fromRGB(14, 14, 16), Enum.Material.Plastic, { Shape = Enum.PartType.Ball })
+	P(Vector3.new(1.7, 1.5, 1.7), L(-32.7, 0.75, 22.8), Color3.fromRGB(17, 17, 19), Enum.Material.Plastic, { Shape = Enum.PartType.Ball })
+	local rngF = Random.new(5)
+	for _ = 1, 6 do
+		P(Vector3.new(0.7, 0.4, 0.4), L(rngF:NextNumber(-30, 30), 0.2, rngF:NextNumber(-12, 22), rngF:NextNumber(0, 360)),
+			Color3.fromRGB(rngF:NextInteger(120, 220), rngF:NextInteger(20, 200), rngF:NextInteger(20, 120)), Enum.Material.Metal, { Shape = Enum.PartType.Cylinder, CastShadow = false })
+	end
+	for i = 1, 40 do
+		local leaf = i > 8
+		local cx, back = rngF:NextNumber(-34, 34), rngF:NextNumber(-14, 23)
+		if not (math.abs(cx) < 7 and back > -7 and back < 4) then
+			P(leaf and Vector3.new(rngF:NextNumber(0.3, 0.5), 0.02, rngF:NextNumber(0.2, 0.32)) or Vector3.new(rngF:NextNumber(0.6, 1), 0.02, rngF:NextNumber(0.5, 0.8)),
+				L(cx, 0.015, back, rngF:NextNumber(0, 360)),
+				leaf and Color3.fromRGB(rngF:NextInteger(85, 140), rngF:NextInteger(55, 90), rngF:NextInteger(22, 40)) or Color3.fromRGB(190, 186, 176),
+				leaf and Enum.Material.Fabric or Enum.Material.SmoothPlastic, { CastShadow = false })
+		end
+	end
+	for _, o in ipairs({ { -10.5, 15, 4 }, { 10.5, 14, 3.4 }, { 15, 2, 2 } }) do
+		P(Vector3.new(0.03, o[3], o[3] * 0.75), L(o[1], 0.035, o[2]) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(22, 21, 26),
+			Enum.Material.SmoothPlastic, { Shape = Enum.PartType.Cylinder, Reflectance = 0.2, CastShadow = false })
+	end
+	P(Vector3.new(0.05, 3, 3), L(-14, 0.025, -8) * CFrame.Angles(0, 0, math.pi / 2), Color3.fromRGB(45, 44, 46), Enum.Material.DiamondPlate,
+		{ Shape = Enum.PartType.Cylinder, CastShadow = false })
+
+	-- 6) gedung kota jauh (cadangan kalau latar kota World_City tidak ada)
+	local rng = Random.new(7)
+	for i = 1, ((world and world:FindFirstChild("World_City", true)) and 0 or 14) do
+		local cx = -300 + (i - 1) * 46 + rng:NextNumber(-10, 10)
+		local back = rng:NextNumber(260, 430)
+		local w, h = rng:NextNumber(26, 50), rng:NextNumber(70, 190)
+		local bld = P(Vector3.new(w, h, w), L(cx, h / 2 - 10, back), Color3.fromRGB(16, 16, 24), Enum.Material.SmoothPlastic, { CastShadow = false })
+		local g = new("SurfaceGui", { Face = Enum.NormalId.Front, PixelsPerStud = 2, LightInfluence = 0, Brightness = 1.6,
+			SizingMode = Enum.SurfaceGuiSizingMode.PixelsPerStud }, bld)
+		local cols, rows = math.floor(w / 5), math.floor(h / 6)
+		for _ = 1, math.floor(cols * rows * 0.28) do
+			new("Frame", { BorderSizePixel = 0, Size = UDim2.fromScale(0.45 / cols, 0.4 / rows),
+				Position = UDim2.fromScale((rng:NextInteger(0, cols - 1) + 0.25) / cols, (rng:NextInteger(0, rows - 1) + 0.3) / rows),
+				BackgroundColor3 = rng:NextNumber() < 0.8 and Color3.fromRGB(255, 214, 150) or Color3.fromRGB(190, 215, 255) }, g)
+		end
+		if h > 140 then P(Vector3.new(1.5, 1.5, 1.5), L(cx, h - 9, back), Color3.fromRGB(255, 30, 30), Enum.Material.Neon, { CastShadow = false }) end
+	end
+
+	-- 7) mobil: di belakang penari, menghadap kamera dan saling serong ke tengah (seperti foto referensi)
+	local carsSrc = findCars()
+	local cars = {
+		{ prefix = "CarA", cx = -10.5, back = 15, yaw = 26, paint = Color3.fromRGB(96, 6, 14), rim = Color3.fromRGB(24, 24, 27), glow = Color3.fromRGB(255, 25, 50), accent = Color3.fromRGB(240, 170, 30) },
+		{ prefix = "CarB", cx = 10.5, back = 15, yaw = -26, paint = Color3.fromRGB(165, 167, 176), rim = Color3.fromRGB(200, 202, 208), glow = Color3.fromRGB(150, 50, 255), accent = Color3.fromRGB(215, 20, 20) },
+	}
+	for _, c in ipairs(cars) do
+		local target = stageFlat * CFrame.new(-c.cx, 0, c.back) * CFrame.Angles(0, math.rad(c.yaw), 0)
+		local placed = carsSrc and placeImportedCar(carsSrc, c.prefix, c, target, model)
+		if not placed then placed = placeBlockCar(c, target, model, Y) end
+		carLights(placed, target, c, model)
+	end
+
+	model:SetAttribute("Rain", false)
+	model:SetAttribute("NoRipples", true)
+	model:SetAttribute("NoReflection", true)
+	model:SetAttribute("FloorY", Y)
+	model:SetAttribute("Location", "garage")
+	model.Parent = workspace
+
+	-- suasana malam habis hujan
+	clearLighting()
+	pcall(function() Lighting.Technology = Enum.Technology.Future end)
+	Lighting.ClockTime = 0.3
+	Lighting.Brightness = 0.5
+	Lighting.Ambient = Color3.fromRGB(30, 26, 40)
+	Lighting.OutdoorAmbient = Color3.fromRGB(44, 38, 60)
+	Lighting.EnvironmentDiffuseScale = 0.3
+	Lighting.EnvironmentSpecularScale = 1
+	Lighting.ExposureCompensation = 0.25
+	Lighting.GlobalShadows = true
+	Lighting.FogEnd = 100000
+	new("Sky", { StarCount = 0, CelestialBodiesShown = false }, Lighting)
+	new("Atmosphere", { Density = 0.22, Offset = 0.02, Color = Color3.fromRGB(54, 42, 68), Decay = Color3.fromRGB(24, 16, 36), Glare = 0, Haze = 1.4 }, Lighting)
+	new("BloomEffect", { Intensity = 0.55, Size = 24, Threshold = 1.3 }, Lighting)
+	new("ColorCorrectionEffect", { Saturation = 0.1, Contrast = 0.14, TintColor = Color3.fromRGB(240, 232, 255) }, Lighting)
+	return model
+end
+
+---------------------------------------------------------------------
+function Locations.apply(key, stageFlat)
+	key = key or "ocean"
+	if applied then return applied end
+	applied = key
+	if key == "garage" then
+		hideOcean()
+		buildGarage(stageFlat)
+	end
+	return key
+end
+
+function Locations.isValid(key)
+	for _, l in ipairs(Locations.LIST) do if l.key == key then return true end end
+	return false
+end
+
+return Locations
+]]></ProtectedString></Properties></Item><Item class="ScreenGui" referent="RBX530D93927F794147843823B9B96E397D"><Properties><string name="Name">OrnaShowcaseGui</string><bool name="ResetOnSpawn">false</bool><bool name="IgnoreGuiInset">true</bool></Properties><Item class="LocalScript" referent="RBX1682DF17C7B141C5A2A12BFE80BB8DAC"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[-- ORNA Dance Showcase — CLIENT
+-- Menu pilih emote + posisi, beberapa penari sekaligus, kamera drone,
+-- stiker toko & kartu produk (bisa digeser), riak air, pantulan.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local StarterGui = game:GetService("StarterGui")
+local UserInputService = game:GetService("UserInputService")
+local AvatarEditorService = game:GetService("AvatarEditorService")
+
+local gui = script.Parent
+gui.IgnoreGuiInset = true
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+
+local root = ReplicatedStorage:WaitForChild("OrnaShowcase")
+local Config = require(root:WaitForChild("Config"))
+local camera = workspace.CurrentCamera
+
+---------------------------------------------------------------------
+-- Cadangan search katalog (kalau server tidak bisa)
+---------------------------------------------------------------------
+root:WaitForChild("ClientCatalogSearch").OnClientInvoke = function(creator, offsale, maxItems)
+	local params = CatalogSearchParams.new()
+	params.SearchKeyword = ""
+	pcall(function() params.CreatorName = creator end)
+	pcall(function() params.IncludeOffSale = offsale end)
+	pcall(function() params.Limit = 120 end)
+	local out = {}
+	local pages = AvatarEditorService:SearchCatalog(params)
+	while true do
+		for _, e in ipairs(pages:GetCurrentPage()) do
+			local at = e.AssetType
+			if typeof(at) == "EnumItem" then at = at.Name end
+			local it = e.ItemType
+			if typeof(it) == "EnumItem" then it = it.Name end
+			table.insert(out, { Id = e.Id, Name = e.Name, AssetType = at, ItemType = it, Price = e.Price })
+		end
+		if pages.IsFinished or #out >= maxItems then break end
+		pages:AdvanceToNextPageAsync()
+	end
+	return out
+end
+
+---------------------------------------------------------------------
+-- Util UI
+---------------------------------------------------------------------
+pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false) end)
+
+-- Di HP/tablet: kunci layar ke portrait (9:16) supaya langsung pas untuk TikTok/Reels
+local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+if isMobile and Config.MOBILE_PORTRAIT ~= false then
+	pcall(function() Players.LocalPlayer.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Portrait end)
+end
+
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	if parent then o.Parent = parent end
+	return o
+end
+local function corner(p, r) return make("UICorner", { CornerRadius = r or UDim.new(0, 12) }, p) end
+local function stroke(p, c, t) return make("UIStroke", { Color = c, Thickness = t or 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, p) end
+local function pad(p, a) return make("UIPadding", { PaddingLeft = a, PaddingRight = a, PaddingTop = a, PaddingBottom = a }, p) end
+
+local ACCENT = Config.ACCENT or Color3.fromRGB(60, 140, 255)
+local DARK = Color3.fromRGB(16, 18, 28)
+
+-- Bingkai aman 9:16 (TikTok/Reels). Semua tampilan video diletakkan di sini.
+local safe = make("Frame", {
+	AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+	Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 20,
+}, gui)
+make("UIAspectRatioConstraint", { AspectRatio = 9 / 16, DominantAxis = Enum.DominantAxis.Height }, safe)
+if Config.SHOW_PORTRAIT_GUIDE ~= false then
+	local function shade(anchorX)
+		return make("Frame", {
+			AnchorPoint = Vector2.new(anchorX, 0), Position = UDim2.fromScale(anchorX, 0), Size = UDim2.fromScale(0, 1),
+			BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, BorderSizePixel = 0, ZIndex = 19,
+		}, gui)
+	end
+	local L, R = shade(0), shade(1)
+	local function upd()
+		local sw, fw = gui.AbsoluteSize.X, safe.AbsoluteSize.X
+		local side = sw > 0 and math.max(0, (sw - fw) / 2 / sw) or 0
+		L.Size = UDim2.fromScale(side, 1); R.Size = UDim2.fromScale(side, 1)
+	end
+	safe:GetPropertyChangedSignal("AbsoluteSize"):Connect(upd)
+	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(upd)
+	task.defer(upd)
+end
+
+local statusLabel = make("TextLabel", {
+	Size = UDim2.fromScale(1, 0.05), Position = UDim2.fromScale(0, 0.47),
+	BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), TextScaled = true,
+	Font = Enum.Font.GothamBold, Text = "Menyiapkan...", ZIndex = 50,
+	TextStrokeTransparency = 0.6,
+}, safe)
+make("UITextSizeConstraint", { MaxTextSize = 26 }, statusLabel)
+
+local flash = make("Frame", {
+	Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(1, 1, 1),
+	BackgroundTransparency = 1, BorderSizePixel = 0, ZIndex = 40,
+}, gui)
+
+-- Membuat elemen bisa ditarik dengan mouse / jari
+local function makeDraggable(frame)
+	frame.Active = true
+	local dragging, startInput, startPos
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging, startInput, startPos = true, input.Position, frame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end)
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local d = input.Position - startInput
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+end
+
+---------------------------------------------------------------------
+-- Panggung
+---------------------------------------------------------------------
+local stagePart = workspace:FindFirstChild(Config.STAGE_PART_NAME, true)
+local stageCF
+if stagePart and stagePart:IsA("BasePart") then
+	stageCF = stagePart.CFrame * CFrame.new(0, stagePart.Size.Y / 2, 0)
+else
+	local hit = workspace:Raycast(Vector3.new(0, 200, 0), Vector3.new(0, -500, 0))
+	stageCF = CFrame.new(0, hit and hit.Position.Y or 0, 0)
+end
+local stageFlat = CFrame.lookAt(stageCF.Position, stageCF.Position + Vector3.new(stageCF.LookVector.X, 0, stageCF.LookVector.Z))
+local skyWorld = workspace:FindFirstChild("OrnaSkyWorld")
+local activeLoc = nil
+local LOCATIONS = Config.LOCATIONS or { { key = "ocean", name = "Lautan Piano" } }
+local waterY = skyWorld and skyWorld:GetAttribute("WaterY")
+local surfaceY = waterY or stageFlat.Position.Y
+
+local localFolder = Instance.new("Folder")
+localFolder.Name = "OrnaShowcaseLocal"
+localFolder.Parent = workspace
+
+-- Posisi grid (dilihat dari kamera):  4 5 6  (belakang)
+--                                     1 2 3  (depan)
+local SX, SZ = Config.POSITION_SPACING_X or 4, Config.POSITION_SPACING_Z or 4
+local FW = Config.POSITION_FORWARD or 3 -- geser semua posisi ke arah kamera
+local POS_OFFSET = {
+	[1] = Vector3.new(SX, 0, -SZ / 2 - FW),  [2] = Vector3.new(0, 0, -SZ / 2 - FW),  [3] = Vector3.new(-SX, 0, -SZ / 2 - FW),
+	[4] = Vector3.new(SX, 0, SZ / 2 - FW),   [5] = Vector3.new(0, 0, SZ / 2 - FW),   [6] = Vector3.new(-SX, 0, SZ / 2 - FW),
+}
+
+---------------------------------------------------------------------
+-- Kamera drone (langsung aktif)
+---------------------------------------------------------------------
+local keys = Config.CAMERA_KEYS
+local loopLen = keys[#keys].t
+local function catmull(p0, p1, p2, p3, t)
+	local t2, t3 = t * t, t * t * t
+	return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+end
+local function camState(time)
+	local tt = time % loopLen
+	local i = 1
+	while i < #keys - 1 and keys[i + 1].t <= tt do i += 1 end
+	local k1, k2 = keys[i], keys[i + 1]
+	local k0 = keys[i - 1] or keys[#keys - 1]
+	local k3 = keys[i + 2] or keys[2]
+	local a = (tt - k1.t) / math.max(k2.t - k1.t, 1e-3)
+	a = a * a * (3 - 2 * a)
+	local out = {}
+	for _, f in ipairs({ "angle", "dist", "height", "fov" }) do out[f] = catmull(k0[f], k1[f], k2[f], k3[f], a) end
+	return out
+end
+
+local focusPoint = (stageFlat * CFrame.new(0, 3 + Config.LOOK_HEIGHT, 0)).Position
+local distScale = 1
+local startClock = os.clock()
+local dancerPoints = {} -- posisi tiap penari, urut kiri → kanan (diisi setelah menu)
+local smoothFocus = focusPoint
+
+-- SUTRADARA KAMERA: urutan shot (lebar / berdua / solo) dengan transisi halus.
+-- Saat pindah fokus, kamera mundur dulu lalu masuk lagi.
+local CAM = Config.CAMERA or {}
+local WIDE_SEC, CLOSE_SEC, TRANS_SEC = CAM.WIDE_SECONDS or 6, CAM.CLOSE_SECONDS or 4, CAM.TRANSITION_SECONDS or 2.2
+local CLOSE_DIST = CAM.CLOSE_DIST or 6.8
+local shots = { { focus = focusPoint, dist = 11, height = 5.5, fov = 50, dur = 8 } }
+
+local function buildShots()
+	shots = {}
+	local n = #dancerPoints
+	local spread = 0
+	for i = 1, n do for j = i + 1, n do
+		spread = math.max(spread, (Vector3.new(dancerPoints[i].X, 0, dancerPoints[i].Z) - Vector3.new(dancerPoints[j].X, 0, dancerPoints[j].Z)).Magnitude)
+	end end
+	local function wide(dur, extra) table.insert(shots, { focus = focusPoint, dist = 10.5 + spread * 0.75 + (extra or 0), height = 5.6 + (extra or 0) * 0.4, fov = 50, dur = dur or WIDE_SEC }) end
+	local function solo(i) table.insert(shots, { focus = dancerPoints[i], dist = CLOSE_DIST, height = 3.6, fov = 44, dur = CLOSE_SEC }) end
+	local function pair(i, j)
+		local m = dancerPoints[i]:Lerp(dancerPoints[j], 0.5)
+		local gap = (dancerPoints[i] - dancerPoints[j]).Magnitude
+		table.insert(shots, { focus = m, dist = CLOSE_DIST + gap * 0.9, height = 4.2, fov = 46, dur = CLOSE_SEC + 0.5 })
+	end
+	if n <= 1 then
+		-- 1 penari: variasi jarak sambil mengitari
+		table.insert(shots, { focus = focusPoint, dist = 10.5, height = 5.2, fov = 48, dur = 5 })
+		table.insert(shots, { focus = focusPoint, dist = CLOSE_DIST, height = 3.6, fov = 44, dur = 4 })
+		table.insert(shots, { focus = focusPoint, dist = 13, height = 7.5, fov = 52, dur = 5 })
+		table.insert(shots, { focus = focusPoint, dist = 8.2, height = 2.8, fov = 45, dur = 4 })
+	elseif n == 2 then
+		wide(); solo(1); wide(); solo(2); wide(WIDE_SEC + 2, 2)
+	else
+		local mid = math.ceil(n / 2)
+		wide(); pair(1, 2); wide(); solo(mid); wide(WIDE_SEC, 2); pair(n - 1, n); wide(); solo(1); wide(); solo(n)
+	end
+end
+
+local function smooth(x) return x * x * (3 - 2 * x) end
+local totalDur = 0
+local function cycleLength() local s = 0 for _, sh in ipairs(shots) do s += sh.dur end return s end
+camera.CameraType = Enum.CameraType.Scriptable
+RunService:BindToRenderStep("OrnaDroneCam", Enum.RenderPriority.Camera.Value + 1, function(dt)
+	local t = math.max(os.clock() - startClock, 0)
+	totalDur = cycleLength()
+	local tt = t % totalDur
+	local idx, acc = 1, 0
+	for i, sh in ipairs(shots) do
+		if tt < acc + sh.dur then idx = i break end
+		acc += sh.dur
+	end
+	local cur, nxt = shots[idx], shots[idx % #shots + 1]
+	local u = tt - acc
+	local e = 0
+	local trans = math.min(TRANS_SEC, cur.dur * 0.6)
+	if u > cur.dur - trans then e = smooth((u - (cur.dur - trans)) / trans) end
+	local focus = cur.focus:Lerp(nxt.focus, e)
+	local moveBump = ((cur.focus - nxt.focus).Magnitude > 0.5) and (CAM.TRANSITION_ZOOM_OUT or 3.5) or 0
+	local dist = cur.dist + (nxt.dist - cur.dist) * e + moveBump * math.sin(math.pi * e)
+	local height = cur.height + (nxt.height - cur.height) * e + moveBump * 0.35 * math.sin(math.pi * e)
+	local fov = cur.fov + (nxt.fov - cur.fov) * e
+	-- orbit drone pelan & terus bergerak
+	local angle = 30 * math.sin(t * math.pi * 2 / 24) + 9 * math.sin(t * math.pi * 2 / 9.5)
+	local dir = (stageFlat * CFrame.Angles(0, math.rad(angle), 0)).LookVector
+	smoothFocus = smoothFocus:Lerp(focus, 1 - math.exp(-(dt or 0.016) * 6))
+	local pos = smoothFocus + dir * dist + Vector3.new(0, height - Config.LOOK_HEIGHT, 0)
+	local sh = Config.CAMERA_SHAKE
+	if sh > 0 then
+		pos += Vector3.new(math.noise(t * 0.7, 1) * sh * 4, math.noise(t * 0.6, 2) * sh * 3, math.noise(t * 0.8, 3) * sh * 4)
+	end
+	local d = (smoothFocus - pos).Magnitude
+	local halfH = math.tan(math.rad(fov / 2)) * d
+	local aim = smoothFocus + Vector3.new(0, halfH * (Config.FRAME_LOWER or 0.3), 0)
+	camera.CFrame = CFrame.lookAt(pos, aim)
+	camera.FieldOfView = fov
+end)
+
+
+
+---------------------------------------------------------------------
+-- Tunggu server siap
+---------------------------------------------------------------------
+local function syncStatus() statusLabel.Text = root:GetAttribute("Status") or "" end
+syncStatus()
+local statusConn = root:GetAttributeChangedSignal("Status"):Connect(syncStatus)
+while not root:GetAttribute("Ready") do root:GetAttributeChangedSignal("Ready"):Wait() end
+statusConn:Disconnect()
+
+local emotes = {}
+for _, v in ipairs(root.Emotes:GetChildren()) do table.insert(emotes, v) end
+table.sort(emotes, function(a, b) return a.Name < b.Name end)
+local accountMode = root:GetAttribute("AccountMode") == true
+local templates = root.Rigs:GetChildren()
+table.sort(templates, function(a, b) return a.Name < b.Name end)
+if (#templates == 0 and not accountMode) or #emotes == 0 then
+	statusLabel.Text = "Tidak ada rig/emote. Cek Output."
+	return
+end
+
+local animObjs = {}
+for i, ev in ipairs(emotes) do
+	local a = Instance.new("Animation")
+	a.AnimationId = ev.Value
+	animObjs[i] = a
+end
+
+---------------------------------------------------------------------
+-- MENU
+---------------------------------------------------------------------
+local selection = {
+	rows = {}, brand = Config.DEFAULT_SHOW_BRAND, products = Config.DEFAULT_SHOW_PRODUCTS,
+	change = Config.DEFAULT_CHANGE_OUTFITS ~= false,
+	switchMode = Config.SWITCH_SECONDS or 2, -- ganti pakaian tiap 1-4 detik
+	locIdx = 1, -- lokasi (lihat Config.LOCATIONS)
+	brandPct = Config.BRAND_WIDTH_PERCENT or 60,
+	productPct = Config.PRODUCT_SIZE_PERCENT or 100,
+}
+local GENDERS = { { key = "any", label = "Acak (cewek/cowok)" }, { key = "f", label = "Cewek" }, { key = "m", label = "Cowok" } }
+
+-- dropdown melayang (tidak menggeser layout)
+local openOverlay
+local function closeOverlay() if openOverlay then openOverlay:Destroy(); openOverlay = nil end end
+local function dropdown(parent, pos, size, getText, getOptions, onPick)
+	local btn = make("TextButton", {
+		Position = pos, Size = size, BackgroundColor3 = Color3.fromRGB(44, 50, 72), ZIndex = 103,
+		Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.new(1, 1, 1),
+		TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = getText(),
+	}, parent)
+	corner(btn, UDim.new(0, 8))
+	make("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 22) }, btn)
+	make("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, 16, 0.5, 0), Size = UDim2.fromOffset(14, 14),
+		BackgroundTransparency = 1, Text = "▾", TextColor3 = Color3.new(1, 1, 1), TextSize = 14, ZIndex = 104 }, btn)
+	local function refresh() btn.Text = getText() end
+	btn.MouseButton1Click:Connect(function()
+		closeOverlay()
+		local opts = getOptions()
+		local holder = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 300 }, gui)
+		openOverlay = holder
+		local blocker = make("TextButton", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Text = "", ZIndex = 300 }, holder)
+		blocker.MouseButton1Click:Connect(closeOverlay)
+		local h = math.min(#opts, 7) * 30 + 8
+		local ap, as = btn.AbsolutePosition, btn.AbsoluteSize
+		local y = ap.Y + as.Y + 2
+		if y + h > gui.AbsoluteSize.Y then y = ap.Y - h - 2 end
+		local list = make("ScrollingFrame", {
+			Position = UDim2.fromOffset(ap.X, y), Size = UDim2.fromOffset(math.max(as.X, 180), h),
+			BackgroundColor3 = Color3.fromRGB(36, 40, 60), ZIndex = 301, ScrollBarThickness = 5,
+			AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+		}, holder)
+		corner(list, UDim.new(0, 8)); pad(list, UDim.new(0, 4)); stroke(list, ACCENT, 1)
+		make("UIListLayout", { Padding = UDim.new(0, 2) }, list)
+		for _, o in ipairs(opts) do
+			local ob = make("TextButton", {
+				Size = UDim2.new(1, -6, 0, 28), BackgroundColor3 = Color3.fromRGB(50, 56, 82), ZIndex = 302,
+				Font = Enum.Font.Gotham, TextSize = 13, TextColor3 = Color3.new(1, 1, 1),
+				TextXAlignment = Enum.TextXAlignment.Left, TextTruncate = Enum.TextTruncate.AtEnd, Text = "  " .. o.label,
+			}, list)
+			corner(ob, UDim.new(0, 6))
+			ob.MouseButton1Click:Connect(function() onPick(o.value); refresh(); closeOverlay() end)
+		end
+	end)
+	return refresh
+end
+
+local function runMenu()
+	statusLabel.Visible = false
+	local menu = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromScale(0.92, 0.92), BackgroundColor3 = DARK, BackgroundTransparency = 0.05, ZIndex = 100,
+	}, gui)
+	corner(menu, UDim.new(0, 18)); stroke(menu, ACCENT, 2); pad(menu, UDim.new(0, 14))
+	make("UISizeConstraint", { MaxSize = Vector2.new(560, 980) }, menu)
+	make("TextLabel", {
+		Size = UDim2.new(1, 0, 0, 30), BackgroundTransparency = 1, ZIndex = 101,
+		Font = Enum.Font.GothamBlack, TextSize = 22, TextColor3 = Color3.new(1, 1, 1),
+		Text = "ORNA EMOTE — Atur Video", TextXAlignment = Enum.TextXAlignment.Left,
+	}, menu)
+
+	local list = make("ScrollingFrame", {
+		Position = UDim2.new(0, 0, 0, 38), Size = UDim2.new(1, 0, 1, -38 - 58),
+		BackgroundTransparency = 1, ZIndex = 101, ScrollBarThickness = 6,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y, CanvasSize = UDim2.new(),
+	}, menu)
+	make("UIListLayout", { Padding = UDim.new(0, 10), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+	list:GetPropertyChangedSignal("CanvasPosition"):Connect(closeOverlay)
+
+	local rowCount, addBtn = 0, nil
+	local function refreshAdd() addBtn.Visible = #selection.rows < (Config.MAX_DANCERS or 6) end
+	local function nextFreePos()
+		if #selection.rows == 0 then return 2 end
+		local used = {}
+		for _, r in ipairs(selection.rows) do used[r.pos] = true end
+		for _, p in ipairs({ 1, 2, 3, 4, 5, 6 }) do if not used[p] then return p end end
+		return 2
+	end
+	local function accountLabel(row)
+		if row.account == "random" then return "Akun: Acak" end
+		if row.account == "manual" then return "Akun: ketik username ↓" end
+		if row.account == "blocky" then return "Akun: Default Blocky" end
+		if row.account == "headless_m" then return "Akun: Default Headless Cowok" end
+		if row.account == "headless_f" then return "Akun: Default Headless Cewek" end
+		for k, a in ipairs(Config.ACCOUNT_POOL or {}) do if a.user == row.account then return "Akun: Avatar " .. k end end
+		return "Akun: Acak"
+	end
+
+	local function addRow()
+		rowCount += 1
+		local row = { emote = math.min(#selection.rows + 1, #emotes), pos = nextFreePos(), gender = "any", account = "random" }
+		table.insert(selection.rows, row)
+		local card = make("Frame", { Size = UDim2.new(1, -8, 0, accountMode and 232 or 156), BackgroundColor3 = Color3.fromRGB(28, 32, 48),
+			ZIndex = 102, LayoutOrder = rowCount }, list)
+		corner(card); pad(card, UDim.new(0, 10))
+		local title = make("TextLabel", { Size = UDim2.new(1, -40, 0, 18), BackgroundTransparency = 1, ZIndex = 103,
+			Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left }, card)
+		row.retitle = function()
+			for i, r in ipairs(selection.rows) do if r == row then title.Text = "Penari " .. i end end
+		end
+		row.retitle()
+		local del = make("TextButton", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(1, 0, 0, 0), Size = UDim2.fromOffset(28, 22),
+			BackgroundColor3 = Color3.fromRGB(70, 30, 40), Text = "✕", TextColor3 = Color3.new(1, 1, 1),
+			Font = Enum.Font.GothamBold, TextSize = 14, ZIndex = 103 }, card)
+		corner(del, UDim.new(0, 6))
+
+		local y = 24
+		dropdown(card, UDim2.new(0, 0, 0, y), UDim2.new(1, 0, 0, 32),
+			function() return "Emote: " .. (emotes[row.emote]:GetAttribute("DisplayName") or "?") end,
+			function()
+				local o = {}
+				for i, ev in ipairs(emotes) do table.insert(o, { label = ev:GetAttribute("DisplayName") or ("Emote " .. i), value = i }) end
+				return o
+			end,
+			function(v) row.emote = v end)
+		y += 38
+
+		if accountMode then
+			local refreshAcc
+			dropdown(card, UDim2.new(0, 0, 0, y), UDim2.new(0.38, -4, 0, 32),
+				function() for _, g in ipairs(GENDERS) do if g.key == row.gender then return g.label end end return "Acak" end,
+				function() local o = {} for _, g in ipairs(GENDERS) do table.insert(o, { label = g.label, value = g.key }) end return o end,
+				function(v)
+					row.gender = v
+					if type(row.account) == "number" then
+						for _, a in ipairs(Config.ACCOUNT_POOL) do
+							if a.user == row.account and v ~= "any" and a.gender ~= v then row.account = "random" end
+						end
+					end
+					if refreshAcc then refreshAcc() end
+				end)
+			refreshAcc = dropdown(card, UDim2.new(0.38, 4, 0, y), UDim2.new(0.62, -4, 0, 32),
+				function() return accountLabel(row) end,
+				function()
+					local o = { { label = "Acak", value = "random" },
+						{ label = "Default Blocky", value = "blocky" },
+						{ label = "Default Headless Cowok (jas, rambut hitam)", value = "headless_m" },
+						{ label = "Default Headless Cewek (dress, rambut putih)", value = "headless_f" },
+						{ label = "✎ Ketik username manual", value = "manual" } }
+					for k, a in ipairs(Config.ACCOUNT_POOL) do
+						if row.gender == "any" or a.gender == row.gender then
+							table.insert(o, { label = ("Avatar %d"):format(k) .. (a.gender == "f" and "  ♀" or "  ♂"), value = a.user })
+						end
+					end
+					return o
+				end,
+				function(v)
+					row.account = v
+					if row.userBox then
+						row.userBox.Visible = (v == "manual")
+						if v == "manual" then row.userBox:CaptureFocus() end
+					end
+				end)
+			y += 38
+			row.userBox = make("TextBox", {
+				Position = UDim2.new(0, 0, 0, y), Size = UDim2.new(1, 0, 0, 30), Visible = false,
+				BackgroundColor3 = Color3.fromRGB(20, 24, 38), ZIndex = 104, ClearTextOnFocus = false,
+				Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.new(1, 1, 1),
+				PlaceholderText = "Ketik username Roblox (bukan display name)", PlaceholderColor3 = Color3.fromRGB(120, 125, 150),
+				Text = "", TextXAlignment = Enum.TextXAlignment.Left,
+			}, card)
+			corner(row.userBox, UDim.new(0, 8)); stroke(row.userBox, ACCENT, 1)
+			make("UIPadding", { PaddingLeft = UDim.new(0, 10) }, row.userBox)
+			y += 36
+		end
+
+		make("TextLabel", { Position = UDim2.new(0, 0, 0, y), Size = UDim2.new(0, 150, 0, 16), BackgroundTransparency = 1, ZIndex = 103,
+			Font = Enum.Font.Gotham, TextSize = 12, TextColor3 = Color3.fromRGB(190, 195, 215),
+			Text = "Posisi (atas = belakang)", TextXAlignment = Enum.TextXAlignment.Left }, card)
+		local grid = make("Frame", { Position = UDim2.new(0, 0, 0, y + 18), Size = UDim2.fromOffset(140, 56), BackgroundTransparency = 1, ZIndex = 103 }, card)
+		local btns, layout = {}, { { 4, 5, 6 }, { 1, 2, 3 } }
+		local function paint()
+			for p, b in pairs(btns) do b.BackgroundColor3 = (row.pos == p) and ACCENT or Color3.fromRGB(50, 56, 82) end
+		end
+		for r = 1, 2 do for cc = 1, 3 do
+			local p = layout[r][cc]
+			local b = make("TextButton", { Position = UDim2.fromOffset((cc - 1) * 46, (r - 1) * 28), Size = UDim2.fromOffset(42, 24),
+				Text = tostring(p), Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), ZIndex = 104 }, grid)
+			corner(b, UDim.new(0, 6)); btns[p] = b
+			b.MouseButton1Click:Connect(function() row.pos = p; paint() end)
+		end end
+		paint()
+		make("TextLabel", { Position = UDim2.new(0, 152, 0, y + 20), Size = UDim2.new(1, -152, 0, 40), BackgroundTransparency = 1, ZIndex = 103,
+			Font = Enum.Font.Gotham, TextSize = 11, TextColor3 = Color3.fromRGB(150, 155, 180), TextWrapped = true,
+			TextXAlignment = Enum.TextXAlignment.Left, TextYAlignment = Enum.TextYAlignment.Top,
+			Text = "1 2 3 = depan (dekat kamera)\n4 5 6 = belakang" }, card)
+
+		del.MouseButton1Click:Connect(function()
+			if #selection.rows <= 1 then return end
+			for i, r in ipairs(selection.rows) do if r == row then table.remove(selection.rows, i) break end end
+			closeOverlay(); card:Destroy()
+			for _, r in ipairs(selection.rows) do r.retitle() end
+			refreshAdd()
+		end)
+		refreshAdd()
+	end
+
+	addBtn = make("TextButton", { Size = UDim2.new(1, -8, 0, 38), BackgroundColor3 = Color3.fromRGB(36, 44, 70), ZIndex = 102, LayoutOrder = 9999,
+		Font = Enum.Font.GothamBold, TextSize = 16, TextColor3 = ACCENT, Text = "+  Tambah Emote / Penari" }, list)
+	corner(addBtn); stroke(addBtn, ACCENT, 1.5)
+	addBtn.MouseButton1Click:Connect(addRow)
+	addRow()
+
+	local function checkbox(order, label, key)
+		local b = make("TextButton", { Size = UDim2.new(1, -8, 0, 32), LayoutOrder = order,
+			BackgroundColor3 = Color3.fromRGB(28, 32, 48), ZIndex = 102, Text = "", AutoButtonColor = true }, list)
+		corner(b, UDim.new(0, 8))
+		local box = make("TextLabel", { Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(24, 24), BackgroundColor3 = Color3.fromRGB(50, 56, 82),
+			Font = Enum.Font.GothamBlack, TextSize = 18, TextColor3 = Color3.new(1, 1, 1), ZIndex = 103 }, b)
+		corner(box, UDim.new(0, 6))
+		make("TextLabel", { Position = UDim2.fromOffset(42, 0), Size = UDim2.new(1, -50, 1, 0), BackgroundTransparency = 1, ZIndex = 103,
+			Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = label }, b)
+		local function paintBox()
+			box.Text = selection[key] and "✓" or ""
+			box.BackgroundColor3 = selection[key] and ACCENT or Color3.fromRGB(50, 56, 82)
+		end
+		paintBox()
+		b.MouseButton1Click:Connect(function() selection[key] = not selection[key]; paintBox() end)
+	end
+	local function stepper(order, label, key, step, minV, maxV, fmt)
+		local f = make("Frame", { Size = UDim2.new(1, -8, 0, 32), LayoutOrder = order,
+			BackgroundColor3 = Color3.fromRGB(28, 32, 48), ZIndex = 102 }, list)
+		corner(f, UDim.new(0, 8))
+		make("TextLabel", { Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -150, 1, 0), BackgroundTransparency = 1, ZIndex = 103,
+			Font = Enum.Font.GothamMedium, TextSize = 14, TextColor3 = Color3.new(1, 1, 1), TextXAlignment = Enum.TextXAlignment.Left, Text = label }, f)
+		local val = make("TextLabel", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, -38, 0.5, 0), Size = UDim2.fromOffset(66, 24), TextScaled = true,
+			BackgroundTransparency = 1, ZIndex = 103, Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = ACCENT }, f)
+		local function show() val.Text = fmt and fmt(selection[key]) or (selection[key] .. "%") end
+		local function btn(x, t, d)
+			local b = make("TextButton", { AnchorPoint = Vector2.new(1, 0.5), Position = UDim2.new(1, x, 0.5, 0), Size = UDim2.fromOffset(30, 24),
+				BackgroundColor3 = Color3.fromRGB(50, 56, 82), Text = t, Font = Enum.Font.GothamBlack, TextSize = 16,
+				TextColor3 = Color3.new(1, 1, 1), ZIndex = 103 }, f)
+			corner(b, UDim.new(0, 6))
+			b.MouseButton1Click:Connect(function() selection[key] = math.clamp(selection[key] + d, minV, maxV); show() end)
+		end
+		btn(-104, "−", -step); btn(-6, "+", step)
+		show()
+	end
+	make("TextLabel", { Size = UDim2.new(1, -8, 0, 22), LayoutOrder = 10000, BackgroundTransparency = 1, ZIndex = 102,
+		Font = Enum.Font.GothamBold, TextSize = 15, TextColor3 = ACCENT, TextXAlignment = Enum.TextXAlignment.Left, Text = "Pengaturan video" }, list)
+	stepper(10001, "Lokasi", "locIdx", 1, 1, #LOCATIONS, function(v) return LOCATIONS[v].name end)
+	checkbox(10002, "Ganti pakaian", "change")
+	stepper(10003, "Ganti pakaian tiap", "switchMode", 1, 1, 4, function(v) return v .. " dtk" end)
+	checkbox(10004, "Tampilkan logo + nama toko", "brand")
+	stepper(10005, "Lebar logo + nama toko (100% = penuh)", "brandPct", 5, 20, 100)
+	checkbox(10006, "Tampilkan produk (foto + nama emote)", "products")
+	stepper(10007, "Ukuran produk", "productPct", 10, 30, 300)
+
+	local go = make("TextButton", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.new(1, 0, 0, 48),
+		BackgroundColor3 = ACCENT, ZIndex = 102, Font = Enum.Font.GothamBlack, TextSize = 20, TextColor3 = Color3.new(1, 1, 1), Text = "▶  MULAI" }, menu)
+	corner(go, UDim.new(0, 10))
+	local started = Instance.new("BindableEvent")
+	go.MouseButton1Click:Connect(function() started:Fire() end)
+	started.Event:Wait()
+	closeOverlay()
+	menu:Destroy()
+end
+
+-- MODE OTOMATIS dari dashboard: lewati menu, tampil portrait
+do -- tunggu server selesai membaca launchData (maks 10 detik)
+	local t0 = os.clock()
+	while not root:GetAttribute("JobChecked") and os.clock() - t0 < 10 do task.wait(0.1) end
+end
+local jobJson = root:GetAttribute("JobJson")
+if jobJson then
+	local ok, job = pcall(function() return game:GetService("HttpService"):JSONDecode(jobJson) end)
+	if ok and type(job) == "table" then
+		pcall(function() Players.LocalPlayer.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Portrait end)
+		selection.change = job.change ~= false
+		for li, l in ipairs(LOCATIONS) do if l.key == job.location then selection.locIdx = li end end
+		local sm = tonumber(job.switchMode)
+		if sm and sm >= 1 then selection.switchMode = math.clamp(sm, 1, 4) end
+		selection.brand = job.brand ~= false
+		selection.products = job.products ~= false
+		selection.brandPct = tonumber(job.brandPct) or selection.brandPct
+		selection.productPct = tonumber(job.productPct) or selection.productPct
+		selection.rows = {}
+		for _, d in ipairs(job.dancers or {}) do
+			local emoteIdx = 1
+			if type(d.emote) == "table" then
+				for i, ev in ipairs(emotes) do
+					if d.emote.type == "catalog" and ev:GetAttribute("AssetId") == tonumber(d.emote.id) then emoteIdx = i end
+					if d.emote.type == "default" and ev:GetAttribute("AssetId") == 0
+						and Config.DEFAULT_DANCES[tonumber(d.emote.index) or 1]
+						and ev:GetAttribute("DisplayName") == Config.DEFAULT_DANCES[tonumber(d.emote.index) or 1].Name then emoteIdx = i end
+				end
+			end
+			local acc = d.account
+			if type(acc) == "table" and acc.avatar then
+				local entry = Config.ACCOUNT_POOL[tonumber(acc.avatar)]
+				acc = entry and entry.user or "random"
+			end
+			table.insert(selection.rows, { emote = emoteIdx, pos = tonumber(d.pos) or 2, gender = d.gender or "any", account = acc })
+		end
+		if #selection.rows == 0 then selection.rows = { { emote = 1, pos = 2, gender = "any", account = "random" } } end
+	end
+end
+
+if jobJson and #selection.rows > 0 then
+	-- sudah diisi dari job
+elseif Config.SHOW_MENU ~= false then
+	runMenu()
+else
+	selection.rows = { { emote = 1, pos = 2, gender = "any", account = "random" } }
+end
+
+-- posisi dobel → geser ke posisi kosong
+do
+	local used = {}
+	for _, r in ipairs(selection.rows) do
+		if used[r.pos] then
+			for _, p in ipairs({ 1, 2, 3, 4, 5, 6 }) do if not used[p] then r.pos = p break end end
+		end
+		used[r.pos] = true
+	end
+end
+
+---------------------------------------------------------------------
+-- STIKER TOKO & KARTU PRODUK (di dalam bingkai 9:16, bisa digeser)
+---------------------------------------------------------------------
+local overlayTop = 0.11 -- di bawah area UI atas TikTok
+if jobJson or isMobile then
+	for _, ch in ipairs(gui:GetChildren()) do
+		if ch:IsA("Frame") and ch.ZIndex == 19 then ch.Visible = false end -- bayangan bingkai tidak perlu di HP portrait
+	end
+end
+
+if selection.brand then
+	-- lebar = persen dari bingkai portrait (100% = ujung kiri ke ujung kanan)
+	local pct = math.clamp((selection.brandPct or 60) / 100, 0.2, 1)
+	local ASPECT = 4.6
+	local brand = make("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.fromScale(0.5, overlayTop),
+		Size = UDim2.fromScale(pct, 1), BackgroundColor3 = Color3.new(1, 1, 1), ZIndex = 30,
+	}, safe)
+	make("UIAspectRatioConstraint", { AspectRatio = ASPECT, DominantAxis = Enum.DominantAxis.Width }, brand)
+	corner(brand, UDim.new(0.22, 0))
+	local logoId = Config.LOGO_IMAGE_ID or 0
+	local logo = make("ImageLabel", {
+		AnchorPoint = Vector2.new(0, 0.5), Position = UDim2.new(0.025, 0, 0.5, 0),
+		Size = UDim2.fromScale(0.8, 0.8), SizeConstraint = Enum.SizeConstraint.RelativeYY,
+		BackgroundColor3 = DARK, ZIndex = 31, ScaleType = Enum.ScaleType.Crop,
+		Image = logoId > 0 and ("rbxassetid://" .. logoId) or "",
+	}, brand)
+	corner(logo, UDim.new(0.18, 0))
+	if logoId <= 0 then
+		make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ZIndex = 32, Font = Enum.Font.GothamBlack,
+			TextScaled = true, TextColor3 = Color3.new(1, 1, 1), Text = "ORNA" }, logo)
+	end
+	-- area teks: dari kanan logo sampai ujung kanan kotak
+	local textX = 0.025 + 0.8 / ASPECT + 0.035
+	make("TextLabel", {
+		Position = UDim2.fromScale(textX, 0.14), Size = UDim2.fromScale(0.96 - textX, 0.44), BackgroundTransparency = 1, ZIndex = 32,
+		Font = Enum.Font.GothamBlack, TextScaled = true, TextColor3 = Color3.fromRGB(20, 22, 30),
+		TextXAlignment = Enum.TextXAlignment.Left, Text = Config.BRAND_TITLE or "ORNA EMOTE",
+	}, brand)
+	make("TextLabel", {
+		Position = UDim2.fromScale(textX, 0.6), Size = UDim2.fromScale(0.96 - textX, 0.26), BackgroundTransparency = 1, ZIndex = 32,
+		Font = Enum.Font.GothamMedium, TextScaled = true, TextColor3 = Color3.fromRGB(110, 115, 130),
+		TextXAlignment = Enum.TextXAlignment.Left, Text = Config.BRAND_CAPTION or "",
+	}, brand)
+	makeDraggable(brand)
+	overlayTop += (pct * 9 / 16) / ASPECT + 0.015
+end
+
+if selection.products then
+	local chosen, seen = {}, {}
+	for _, r in ipairs(selection.rows) do
+		if not seen[r.emote] then seen[r.emote] = true; table.insert(chosen, emotes[r.emote]) end
+	end
+	local n = #chosen
+	local gap = 0.025
+	local scale = math.clamp((selection.productPct or 100) / 100, 0.3, 3)
+	local w = math.min(0.2 * scale, (0.96 - gap * (n - 1)) / n)
+	local totalW = n * w + (n - 1) * gap
+	for i, ev in ipairs(chosen) do
+		local x = 0.5 - totalW / 2 + (i - 1) * (w + gap)
+		local cardF = make("Frame", {
+			Position = UDim2.fromScale(x, overlayTop), Size = UDim2.fromScale(w, 1),
+			BackgroundColor3 = Color3.fromRGB(26, 28, 36), BackgroundTransparency = 0.05, ZIndex = 30,
+		}, safe)
+		make("UIAspectRatioConstraint", { AspectRatio = 0.72, DominantAxis = Enum.DominantAxis.Width }, cardF)
+		corner(cardF, UDim.new(0.08, 0))
+		local id = ev:GetAttribute("AssetId") or 0
+		local img = make("ImageLabel", {
+			Position = UDim2.fromScale(0.07, 0.05), Size = UDim2.fromScale(0.86, 0.6),
+			BackgroundColor3 = Color3.fromRGB(48, 50, 60), ZIndex = 31, ScaleType = Enum.ScaleType.Fit,
+			Image = id > 0 and ("rbxthumb://type=Asset&id=%d&w=420&h=420"):format(id)
+				or ((Config.LOGO_IMAGE_ID or 0) > 0 and ("rbxassetid://" .. Config.LOGO_IMAGE_ID) or ""),
+		}, cardF)
+		corner(img, UDim.new(0.1, 0))
+		local nameL = make("TextLabel", {
+			Position = UDim2.fromScale(0.07, 0.68), Size = UDim2.fromScale(0.86, 0.2), BackgroundTransparency = 1, ZIndex = 31,
+			Font = Enum.Font.GothamBold, TextColor3 = Color3.new(1, 1, 1), TextWrapped = true,
+			TextTruncate = Enum.TextTruncate.AtEnd, TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Top, Text = ev:GetAttribute("DisplayName") or "Emote",
+		}, cardF)
+		local price = ev:GetAttribute("Price") or -1
+		local sub = make("TextLabel", {
+			Position = UDim2.fromScale(0.07, 0.88), Size = UDim2.fromScale(0.86, 0.08), BackgroundTransparency = 1, ZIndex = 31,
+			Font = Enum.Font.GothamMedium, TextColor3 = Color3.fromRGB(180, 185, 200), TextXAlignment = Enum.TextXAlignment.Left,
+			TextScaled = true, Text = price >= 0 and ("R$ " .. price) or (Config.BRAND_TITLE or ""),
+		}, cardF)
+		local function fit()
+			local h = nameL.AbsoluteSize.Y
+			if h > 0 then nameL.TextSize = math.max(7, math.floor(h / 2.35)) end -- muat 2 baris
+		end
+		nameL:GetPropertyChangedSignal("AbsoluteSize"):Connect(fit)
+		task.defer(fit)
+		makeDraggable(cardF)
+	end
+end
+
+---------------------------------------------------------------------
+-- Penari
+---------------------------------------------------------------------
+local HIDE = Vector3.new(0, -2000, 0)
+local danceClock = os.clock()
+
+local slots = {}
+for i, r in ipairs(selection.rows) do
+	slots[i] = { emote = r.emote, pos = r.pos, model = nil, refl = nil, templates = templates }
+end
+
+-- MODE AKUN: minta server merakit avatar untuk tiap penari (akun berbeda)
+if accountMode then
+	statusLabel.Visible = true
+	statusLabel.Text = "Memuat avatar..."
+	local conn = root:GetAttributeChangedSignal("Status"):Connect(function() statusLabel.Text = root:GetAttribute("Status") or "" end)
+	local specs = {}
+	for _, r in ipairs(selection.rows) do
+		local acc = r.account
+		if acc == "manual" then
+			local name = r.userBox and r.userBox.Text:gsub("^%s+", ""):gsub("%s+$", ""):gsub("^@", "") or ""
+			acc = (name ~= "") and { username = name } or "random"
+		end
+		table.insert(specs, { gender = r.gender, account = acc })
+	end
+	local locKey = (LOCATIONS[selection.locIdx] or LOCATIONS[1]).key
+	local ok, res = pcall(function() return root.BuildDancers:InvokeServer(specs, selection.change, locKey) end)
+	conn:Disconnect()
+	if not ok then statusLabel.Text = "Gagal memuat avatar: " .. tostring(res) return end
+	-- lokasi selain laut: pakai permukaan lantai lokasi itu (pantulan + percikan), tanpa kelopak sakura
+	if locKey ~= "ocean" then
+		activeLoc = workspace:WaitForChild("OrnaLocationActive", 10)
+		if activeLoc then
+			if activeLoc:GetAttribute("NoReflection") then
+				waterY = nil   -- lantai padat: tanpa pantulan penari
+			else
+				waterY = activeLoc:GetAttribute("WaterY") or waterY
+			end
+			surfaceY = activeLoc:GetAttribute("FloorY") or waterY or surfaceY
+			skyWorld = nil
+		end
+	end
+	for i, s in ipairs(slots) do
+		local f = root.Dancers:WaitForChild("D" .. i, 10)
+		local list = f and f:GetChildren() or {}
+		table.sort(list, function(a, b) return a.Name < b.Name end)
+		s.templates = list
+	end
+end
+
+-- fokus kamera = tengah semua posisi; zoom keluar kalau banyak penari
+do
+	local sum, maxR = Vector3.zero, 0
+	for _, s in ipairs(slots) do
+		sum += POS_OFFSET[s.pos]
+		maxR = math.max(maxR, POS_OFFSET[s.pos].Magnitude)
+	end
+	local c = sum / #slots
+	focusPoint = (stageFlat * CFrame.new(c.X, 3 + Config.LOOK_HEIGHT, c.Z)).Position
+	smoothFocus = focusPoint
+	-- urut kiri → kanan dilihat dari kamera (X lokal besar = kiri)
+	local ordered = {}
+	for _, s in ipairs(slots) do table.insert(ordered, POS_OFFSET[s.pos]) end
+	table.sort(ordered, function(a, b) return a.X > b.X end)
+	dancerPoints = {}
+	for _, o in ipairs(ordered) do
+		table.insert(dancerPoints, (stageFlat * CFrame.new(o.X, 3 + Config.LOOK_HEIGHT, o.Z)).Position)
+	end
+	buildShots()
+	distScale = 1 + maxR * 0.12 + (#slots > 1 and 0.15 or 0)
+end
+
+local function placeRig(tpl, slot, mirrored)
+	local rig = tpl:Clone()
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	local hrp = rig:FindFirstChild("HumanoidRootPart")
+	if not (hum and hrp) then rig:Destroy() return nil end
+	hrp.Anchored = true
+	pcall(function() hum.EvaluateStateMachine = false end)
+	for _, d in ipairs(rig:GetDescendants()) do
+		if d:IsA("BasePart") then d.CanCollide = false; d.CanQuery = false; if mirrored then d.CastShadow = false end end
+	end
+	local floorOffset = hum.HipHeight + hrp.Size.Y / 2
+	local off = POS_OFFSET[slot.pos]
+	-- arahkan berdasarkan HumanoidRootPart (depan karakter) supaya pasti menghadap kamera
+	local rel = rig:GetPivot():ToObjectSpace(hrp.CFrame)
+	local pos = (stageFlat * CFrame.new(off.X, floorOffset, off.Z)).Position
+	local hrpCF = CFrame.lookAt(pos, pos + stageFlat.LookVector)
+	if Config.FACE_FLIP then hrpCF *= CFrame.Angles(0, math.pi, 0) end
+	if mirrored then
+		if not waterY then rig:Destroy() return nil end
+		local p = hrpCF.Position
+		hrpCF = CFrame.new(p.X, 2 * waterY - p.Y, p.Z) * hrpCF.Rotation * CFrame.Angles(0, 0, math.pi)
+	end
+	local cf = hrpCF * rel:Inverse()
+	rig:PivotTo(cf + HIDE)
+	rig.Parent = localFolder
+	local animator = hum:FindFirstChildOfClass("Animator") or Instance.new("Animator", hum)
+	local ok, tr = pcall(animator.LoadAnimation, animator, animObjs[slot.emote])
+	if ok and tr then
+		tr.Looped = true
+		tr.Priority = Enum.AnimationPriority.Action4
+		tr:Play(0)
+		local len = tr.Length > 0 and tr.Length or 1
+		tr.TimePosition = (os.clock() - danceClock) % len
+	end
+	rig:PivotTo(cf)
+	return rig
+end
+
+---------------------------------------------------------------------
+-- Efek kilau + riak
+---------------------------------------------------------------------
+local function newEmitterPart(size)
+	local p = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false,
+		Transparency = 1, Size = size }, localFolder)
+	return p
+end
+local sparklePart = newEmitterPart(Vector3.new(3, 5, 3))
+local emitter = make("ParticleEmitter", {
+	Enabled = false, Shape = Enum.ParticleEmitterShape.Box, Rate = 0,
+	Lifetime = NumberRange.new(0.4, 0.8), Speed = NumberRange.new(2, 6), SpreadAngle = Vector2.new(180, 180),
+	LightEmission = 1, Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.5), NumberSequenceKeypoint.new(1, 0) }),
+	Color = ColorSequence.new({
+		ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 80, 80)),
+		ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 80)),
+		ColorSequenceKeypoint.new(0.50, Color3.fromRGB(80, 255, 160)),
+		ColorSequenceKeypoint.new(0.75, Color3.fromRGB(80, 170, 255)),
+		ColorSequenceKeypoint.new(1.00, Color3.fromRGB(220, 100, 255)),
+	}),
+}, sparklePart)
+
+local splashPart = newEmitterPart(Vector3.new(0.4, 0.1, 0.4))
+local splash = make("ParticleEmitter", {
+	Enabled = false, Rate = 0, Texture = "rbxasset://textures/particles/sparkles_main.dds",
+	Color = ColorSequence.new(Color3.fromRGB(235, 245, 255)), LightEmission = 0.6,
+	Size = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.18), NumberSequenceKeypoint.new(1, 0.04) }),
+	Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.1), NumberSequenceKeypoint.new(1, 1) }),
+	Lifetime = NumberRange.new(0.35, 0.6), Speed = NumberRange.new(3, 7), SpreadAngle = Vector2.new(35, 35),
+	Acceleration = Vector3.new(0, -45, 0), EmissionDirection = Enum.NormalId.Top,
+}, splashPart)
+
+local function ringAt(pos, delayT, maxD, startThick, life)
+	task.delay(delayT, function()
+		local p = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+			Size = Vector3.new(0.4, 0.05, 0.4), CFrame = CFrame.new(pos.X, surfaceY + 0.05, pos.Z) }, localFolder)
+		local sg = make("SurfaceGui", { Face = Enum.NormalId.Top, SizingMode = Enum.SurfaceGuiSizingMode.FixedSize,
+			CanvasSize = Vector2.new(256, 256), LightInfluence = 0.4, Brightness = 1.6 }, p)
+		local f = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1 }, sg)
+		corner(f, UDim.new(0.5, 0))
+		local st = make("UIStroke", { Color = Config.RIPPLE_COLOR, Thickness = startThick, Transparency = 0.15 }, f)
+		local ti = TweenInfo.new(life, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		TweenService:Create(p, ti, { Size = Vector3.new(maxD, 0.05, maxD) }):Play()
+		TweenService:Create(st, ti, { Transparency = 1, Thickness = 1.5 }):Play()
+		task.delay(life + 0.05, function() p:Destroy() end)
+	end)
+end
+
+local function ripple(pos, strength)
+	if not Config.RIPPLES then return end
+	if activeLoc and activeLoc:GetAttribute("NoRipples") then return end -- lokasi tanpa genangan di bawah kaki
+	strength = math.clamp(strength or 1, 0.4, 1.3)
+	for k = 0, Config.RIPPLE_RINGS - 1 do
+		ringAt(pos, k * 0.11, Config.RIPPLE_SIZE * strength * (1 - k * 0.22), 22 - k * 5, 1.25 - k * 0.15)
+	end
+	if Config.SPLASH then
+		splashPart.CFrame = CFrame.new(pos.X, surfaceY + 0.05, pos.Z)
+		splash:Emit(math.floor(10 * strength))
+	end
+end
+
+
+---------------------------------------------------------------------
+-- Kelopak sakura gugur + kelopak mengapung (hilang sendiri)
+---------------------------------------------------------------------
+do
+	local pmin = skyWorld and skyWorld:GetAttribute("PetalMin")
+	local pmax = skyWorld and skyWorld:GetAttribute("PetalMax")
+	if pmin and pmax then
+		local center = (pmin + pmax) / 2
+		local size = pmax - pmin
+		local PETAL_COLORS = { Color3.fromRGB(255, 182, 208), Color3.fromRGB(250, 160, 192), Color3.fromRGB(255, 214, 228) }
+		local wind = Vector3.new(-0.6, 0, -0.35) -- hembusan pelan ke arah panggung
+		local src = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+			Size = Vector3.new(size.X * 0.8, 1, size.Z * 0.8), CFrame = CFrame.new(center.X, pmin.Y + size.Y * 0.35, center.Z) }, localFolder)
+		make("ParticleEmitter", {
+			Rate = 7, Lifetime = NumberRange.new(7, 10), Speed = NumberRange.new(0.3, 0.8),
+			EmissionDirection = Enum.NormalId.Bottom, SpreadAngle = Vector2.new(40, 40),
+			Acceleration = Vector3.new(wind.X, -1.1, wind.Z), Drag = 0.4,
+			Rotation = NumberRange.new(0, 360), RotSpeed = NumberRange.new(-120, 120),
+			Size = NumberSequence.new(0.16), LightInfluence = 1, LightEmission = 0.05,
+			Color = ColorSequence.new(PETAL_COLORS[1], PETAL_COLORS[3]),
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 1), NumberSequenceKeypoint.new(0.05, 0.05),
+				NumberSequenceKeypoint.new(0.92, 0.05), NumberSequenceKeypoint.new(1, 1) }),
+			Orientation = Enum.ParticleOrientation.VelocityPerpendicular,
+			Shape = Enum.ParticleEmitterShape.Box,
+		}, src)
+
+		-- kelopak di permukaan air: muncul, hanyut pelan, lalu memudar & hilang
+		local alive, MAX = 0, 45
+		local rng = Random.new()
+		task.spawn(function()
+			while true do
+				task.wait(rng:NextNumber(0.25, 0.6))
+				if alive < MAX then
+					alive += 1
+					local r = math.max(size.X, size.Z) * 0.65
+					local a = rng:NextNumber(0, math.pi * 2)
+					local d = math.sqrt(rng:NextNumber()) * r
+					local pos = Vector3.new(center.X + math.cos(a) * d, surfaceY + 0.03, center.Z + math.sin(a) * d) + wind * rng:NextNumber(2, 8)
+					local petal = make("Part", {
+						Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false,
+						Size = Vector3.new(0.22, 0.02, 0.16), Material = Enum.Material.SmoothPlastic,
+						Color = PETAL_COLORS[rng:NextInteger(1, 3)], Transparency = 0.05,
+						CFrame = CFrame.new(pos) * CFrame.Angles(0, rng:NextNumber(0, math.pi * 2), 0),
+					}, localFolder)
+					ringAt(pos, 0, 1.4, 9, 0.9)
+					local life = rng:NextNumber(4, 7)
+					TweenService:Create(petal, TweenInfo.new(life, Enum.EasingStyle.Linear), {
+						CFrame = petal.CFrame + wind * life * 0.6 + Vector3.new(0, 0, 0),
+					}):Play()
+					task.delay(life * 0.7, function()
+						TweenService:Create(petal, TweenInfo.new(life * 0.3), { Transparency = 1 }):Play()
+					end)
+					task.delay(life, function() petal:Destroy(); alive -= 1 end)
+				end
+			end
+		end)
+	end
+end
+
+local footState = {}
+RunService.Heartbeat:Connect(function(dt)
+	local now = os.clock()
+	for si, slot in ipairs(slots) do
+		local model = slot.model
+		if model and model.Parent then
+			for _, fname in ipairs({ "LeftFoot", "RightFoot" }) do
+				local foot = model:FindFirstChild(fname)
+				if foot then
+					local key = si .. fname
+					local bottom = foot.Position.Y - foot.Size.Y / 2
+					local st = footState[key]
+					if not st or st.model ~= model then
+						st = { model = model, y = bottom, last = now }
+						footState[key] = st
+					end
+					local th = surfaceY + Config.FOOT_TOUCH_HEIGHT
+					local near, wasAbove = bottom <= th, st.y > th
+					local xz = Vector3.new(foot.Position.X, 0, foot.Position.Z)
+					local vy = (bottom - st.y) / math.max(dt, 1e-3)
+					local slid = st.lastXZ and near and (xz - st.lastXZ).Magnitude > 0.9
+					if near and (wasAbove or slid) and now - st.last > 0.16 then
+						ripple(Vector3.new(foot.Position.X, surfaceY, foot.Position.Z), wasAbove and math.clamp(-vy / 12, 0.5, 1.3) or 0.6)
+						st.last, st.lastXZ = now, xz
+					elseif not near then st.lastXZ = nil
+					elseif not st.lastXZ then st.lastXZ = xz end
+					st.y = bottom
+				end
+			end
+		end
+	end
+end)
+
+---------------------------------------------------------------------
+-- Hujan (lokasi yang mengaktifkan atribut Rain): butiran jatuh di sekitar kamera + riak di genangan
+---------------------------------------------------------------------
+if activeLoc and activeLoc:GetAttribute("Rain") then
+	local cam = workspace.CurrentCamera
+	local rainPart = make("Part", { Anchored = true, CanCollide = false, CanQuery = false, CastShadow = false, Transparency = 1,
+		Size = Vector3.new(70, 1, 70) }, localFolder)
+	for _ = 1, 2 do
+		make("ParticleEmitter", {
+			Rate = 480, Lifetime = NumberRange.new(0.55, 0.75), Speed = NumberRange.new(62, 72),
+			EmissionDirection = Enum.NormalId.Bottom, SpreadAngle = Vector2.new(4, 4),
+			Size = NumberSequence.new(0.07), Squash = NumberSequence.new(3.5),
+			Orientation = Enum.ParticleOrientation.VelocityParallel,
+			Color = ColorSequence.new(Color3.fromRGB(200, 210, 240)), LightEmission = 0.35, LightInfluence = 0.7,
+			Transparency = NumberSequence.new({ NumberSequenceKeypoint.new(0, 0.55), NumberSequenceKeypoint.new(1, 0.7) }),
+			Shape = Enum.ParticleEmitterShape.Box,
+		}, rainPart)
+	end
+	RunService.RenderStepped:Connect(function()
+		local p = cam.CFrame.Position + cam.CFrame.LookVector * 22
+		rainPart.CFrame = CFrame.new(p.X, math.max(p.Y, surfaceY) + 32, p.Z)
+	end)
+	-- tetes hujan di genangan sekitar penari
+	task.spawn(function()
+		local rng = Random.new()
+		while activeLoc.Parent do
+			task.wait(rng:NextNumber(0.05, 0.14))
+			local c = stageFlat.Position
+			local pos = Vector3.new(c.X + rng:NextNumber(-16, 16), surfaceY, c.Z + rng:NextNumber(-12, 14))
+			ringAt(pos, 0, rng:NextNumber(0.6, 1.2), 7, 0.5)
+		end
+	end)
+end
+
+---------------------------------------------------------------------
+-- Mulai
+---------------------------------------------------------------------
+statusLabel.Visible = true
+for i = Config.START_DELAY, 1, -1 do
+	statusLabel.Text = ("Mulai dalam %d..."):format(i)
+	task.wait(1)
+end
+statusLabel.Visible = false
+startClock = os.clock()
+danceClock = os.clock()
+
+local outfitIdx = 0
+local function switchAll(withFx)
+	outfitIdx += 1
+	-- penari yang benar-benar ganti outfit (punya >1 outfit); yang cuma 1 outfit tidak diberi efek
+	local changing = {}
+	for si, s in ipairs(slots) do
+		if s.model == nil or #s.templates > 1 then changing[si] = true end
+	end
+	if withFx and next(changing) then
+		if Config.SPARKLES_ON_SWITCH then
+			for si, s in ipairs(slots) do
+				if changing[si] then
+					local off = POS_OFFSET[s.pos]
+					sparklePart.CFrame = stageFlat * CFrame.new(off.X, 3, off.Z)
+					emitter:Emit(math.floor(40 / #slots) + 8)
+				end
+			end
+		end
+		if Config.FLASH_ON_SWITCH then
+			flash.BackgroundTransparency = 0.6
+			TweenService:Create(flash, TweenInfo.new(0.28), { BackgroundTransparency = 1 }):Play()
+		end
+		task.wait(0.06)
+	end
+	for si, s in ipairs(slots) do
+		local list = s.templates
+		if #list > 0 and changing[si] then
+			local tpl = accountMode and list[(outfitIdx - 1) % #list + 1] or list[(outfitIdx + si - 2) % #list + 1]
+			local newModel = placeRig(tpl, s, false)
+			local newRefl = placeRig(tpl, s, true)
+			if s.model then s.model:Destroy() end
+			if s.refl then s.refl:Destroy() end
+			s.model, s.refl = newModel, newRefl
+		end
+	end
+end
+
+switchAll(true)
+
+if selection.change then
+	local secs = math.clamp(tonumber(selection.switchMode) or 2, 1, 4)
+	while true do
+		task.wait(math.max(secs - 0.06, 0.2))
+		switchAll(true)
+	end
+end
+]]></ProtectedString></Properties></Item></Item></Item></roblox>
