@@ -1,7 +1,7 @@
 {
   "name": "orna_emot_viral_02",
   "video": "input/orna_emot_viral_02.mp4",
-  "created": "2026-12-08 19:22 WIB",
+  "created": "2026-12-08 20:55 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -37,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.84,
+        "value": 0.834,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 4
       },
       "geser_badan_maks_stud": {
-        "value": 0.383,
+        "value": 0.311,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -56,7 +56,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.45,
+        "value": 0.91,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -69,15 +69,13 @@
         "detail": {}
       },
       "tembus_badan_persen": {
-        "value": 2.1,
+        "value": 1.8,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "detail": {
-          "LeftHand": 2.1,
-          "LeftLowerArm": 1.4,
-          "LeftUpperArm": 0.4,
-          "RightHand": 1.8,
+          "LeftHand": 1.8,
+          "RightHand": 1.1,
           "RightLowerArm": 0.4
         }
       },
@@ -101,12 +99,16 @@
         "ok": true,
         "warn": false,
         "detail": {
+          "LeftFoot": 0.4,
+          "LeftLowerLeg": 0.4,
+          "LeftUpperLeg": 0.4,
+          "RightHand": 0.4,
           "RightLowerArm": 0.4,
           "RightUpperArm": 0.4
         }
       },
       "frame_bermasalah_persen": {
-        "value": 4.6,
+        "value": 3.5,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
