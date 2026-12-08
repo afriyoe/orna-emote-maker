@@ -172,7 +172,8 @@ def launch_data(job):
         parts.append(f"{em},{int(d.get('pos') or 2)},{g},{acc}")
     flags = "".join("1" if job.get(k, True) is not False else "0" for k in ("change", "brand", "products"))
     s = (f"v1;i={job.get('id', '')};d={int(job.get('duration', 30))};f={flags};"
-         f"b={int(job.get('brandPct') or 60)};p={int(job.get('productPct') or 100)};D=" + "|".join(parts))
+         f"b={int(job.get('brandPct') or 60)};p={int(job.get('productPct') or 100)};"
+         f"s={int(job.get('switchMode') or 2)};D=" + "|".join(parts))
     return s if len(s.encode()) <= 200 else f"j={job.get('id', '')}"
 
 
