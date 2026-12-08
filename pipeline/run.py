@@ -128,7 +128,8 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
         tmp_out = work / "out"
         step("3/4 Memasang gerakan ke rig ORNA & bake .rbxanim",
              [str(HERE / "retarget.py"), "--rig", str(RIGS[st.rig]["file"]), "--motion", str(work / "motion.npz"),
-              "--addon", str(addon), "--outdir", str(tmp_out), "--workdir", str(work), "--name", name])
+              "--addon", str(addon), "--outdir", str(tmp_out), "--workdir", str(work), "--name", name,
+              "--export-rig", str(RIGS["blocky"]["file"])])
         meta["validation"] = json.loads((work / "validation.json").read_text())
         seg = meta["segment"]
         step("4/4 Membuat preview",

@@ -1291,6 +1291,41 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     return arm, sc, softened
 
 
+PART2FK = {"LowerTorso": "LowTorso", "UpperTorso": "UpTorso", "Head": "HEAD"}
+for _s, _S in (("L", "Left"), ("R", "Right")):
+    for _n in ("UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"):
+        PART2FK[_S + _n] = f"FK_{_n}.{_s}"
+
+
+def transfer_to_rig(arm, sc, rig: Path, action_name: str):
+    """Copy the animation (part rotations + body motion) onto another rig and return it."""
+    pb = arm.pose.bones
+    n0, n1 = sc.frame_start, sc.frame_end
+    rest = arm.data.bones["TORSO"].head_local.copy()
+    leg_src = arm.data.bones["FK_UpperLeg.L"].head_local.z - arm.data.bones["FK_Foot.L"].head_local.z
+    frames = []
+    for f in range(n0, n1 + 1):
+        sc.frame_set(f)
+        frames.append(({p: _part_rot(pb, fk).copy() for p, fk in PART2FK.items()}, pb["TORSO"].head.copy() - rest))
+    arm2, sc2 = _load_rig(rig, action_name)
+    rt = Retargeter(arm2)                       # sets the rest corrections of the new rig
+    B = arm2.data.bones
+    leg_dst = B["FK_UpperLeg.L"].head_local.z - B["FK_Foot.L"].head_local.z
+    k = leg_dst / max(leg_src, 1e-6)
+    base = B["TORSO"].head_local.copy()
+    poses = []
+    for rots, d in frames:
+        _reset_pose(arm2); bpy.context.view_layer.update()
+        rt.set_abs("TORSO", rots["LowerTorso"], base + Vector((d.x, d.y, d.z * k)))
+        for p, fk in PART2FK.items():
+            rt.set_abs(fk, rots[p])
+        poses.append({b: arm2.pose.bones[b].matrix_basis.copy() for b in FK})
+    keys = list(range(len(frames)))
+    _write_keys(arm2, sc2, poses, keys, len(frames))
+    sc2.frame_start, sc2.frame_end = 1, len(frames)
+    return arm2, sc2
+
+
 def bake_rbxanim(arm, sc, addon_dir: Path, out: Path) -> dict:
     if str(addon_dir) not in sys.path:
         sys.path.insert(0, str(addon_dir))
@@ -1375,6 +1410,7 @@ def main(argv=None):
     ap.add_argument("--outdir", type=Path, required=True)
     ap.add_argument("--workdir", type=Path, required=True)
     ap.add_argument("--name", required=True)
+    ap.add_argument("--export-rig", type=Path, default=None, help="standard R15 rig to bake the .rbxanim on")
     a = ap.parse_args(argv)
     a.outdir.mkdir(parents=True, exist_ok=True)
     arm, sc, softened = retarget(a.rig, a.motion, f"ORNA_{a.name}")
@@ -1386,6 +1422,11 @@ def main(argv=None):
     bak = blend.with_suffix(".blend1")
     if bak.exists():
         bak.unlink()
+    if a.export_rig and Path(a.export_rig).resolve() != Path(a.rig).resolve():
+        # Bake the .rbxanim on the standard R15 rig: same part rotations, but joint positions that match
+        # what the exporter/Roblox expect -> the file holds pure joint rotations (no stray part offsets,
+        # which would shift hands/feet away from their joints in Roblox).
+        arm, sc = transfer_to_rig(arm, sc, Path(a.export_rig), f"ORNA_{a.name}")
     bake = bake_rbxanim(arm, sc, a.addon, a.outdir / f"ORNA_{a.name}.rbxanim")
     # final check on the exported file itself, played on a blocky AND a tall human body (like Roblox)
     try:
