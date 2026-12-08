@@ -200,6 +200,32 @@ def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
             W[:, idx] = W[:, idx] + delta
 
 
+def bridge_hidden_arms(W: np.ndarray, I: np.ndarray, vis_min: float = 0.3, max_gap: int = 20) -> int:
+    """Elbows/wrists hidden behind the head, hair or body are only guessed by MediaPipe (often wrong
+    side = 'broken' arm). Short hidden stretches are filled from the clear frames before and after,
+    relative to the shoulder (so the body can still move)."""
+    fixed = 0
+    n = len(W)
+    for k, sh in ((13, 11), (15, 11), (14, 12), (16, 12)):
+        low = I[:, k, 3] < vis_min
+        i = 0
+        while i < n:
+            if not low[i]:
+                i += 1; continue
+            j = i
+            while j < n and low[j]:
+                j += 1
+            a, b = i - 1, j                              # clear frames around the hidden stretch
+            if a >= 0 and b < n and (j - i) <= max_gap:
+                for t in range(i, j):
+                    u = (t - a) / (b - a)
+                    W[t, k] = W[t, sh] + (W[a, k] - W[a, sh]) * (1 - u) + (W[b, k] - W[b, sh]) * u
+                    I[t, k, :2] = I[t, sh, :2] + (I[a, k, :2] - I[a, sh, :2]) * (1 - u) + (I[b, k, :2] - I[b, sh, :2]) * u
+                fixed += j - i
+            i = j
+    return fixed
+
+
 def fix_flips(W: np.ndarray, I: np.ndarray) -> int:
     flips = 0
     for i in range(1, len(W)):
@@ -364,6 +390,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     W = to_blender(fill_gaps(d["world"], valid))
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
+    hidden_fixed = bridge_hidden_arms(W, I)
     anchor_limbs(W, I, Wd, Hd)
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
@@ -403,6 +430,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         "tracked_ratio": round(float(valid.mean()), 3),
         "orang_di_video": int(d["people"]) if "people" in d else None,
         "lr_swaps_fixed": flips,
+        "tangan_tertutup_diisi_frame": hidden_fixed,
         "kaki_terlihat": legs_seen,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],
     }

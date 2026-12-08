@@ -48,10 +48,15 @@ class Retargeter:
             o1 = la.head_local - ua.head_local
             o2 = hd.head_local - la.head_local
             self.armgeo[side] = {"o1": o1.copy(), "o2": o2.copy(), "l1": o1.length, "l2": o2.length,
-                                 "half_w": abs(hd.head_local.x)}
+                                 "half_w": abs(hd.head_local.x), "hand_len": B[f"{'Left' if side == 'L' else 'Right'}Hand"].length}
             ul, ll, ft = (B[f"FK_{n}.{side}"] for n in ("UpperLeg", "LowerLeg", "Foot"))
             self.leggeo[side] = {"o1": ll.head_local - ul.head_local, "o2": ft.head_local - ll.head_local}
         self.torso_z = B["TORSO"].head_local.z
+        from quality import hand_tips, torso_boxes
+        self.tboxes = torso_boxes(arm, shrink=-0.08)      # body volume (rig torso meshes) + safety margin
+        # fingertip offset from the wrist at rest (armature space), to keep the whole hand out of the body
+        tips = hand_tips(arm)
+        self.tip_rest = {s_[0]: (B[f"{s_}Hand"].matrix_local @ tips[s_]) - B[f"{s_}Hand"].head_local for s_ in ("Left", "Right")}
         self.rest_foot_z = min(B["FK_Foot.L"].tail_local.z, B["FK_Foot.R"].tail_local.z)
 
     def set_abs(self, name, R, loc=None):
@@ -184,11 +189,6 @@ class Retargeter:
             ax = abs(x)
             xr = x * g["half_w"] / hw if ax <= hw else (g["half_w"] + (ax - hw) * s_arm) * (1 if x > 0 else -1)
             loc = Vector((xr, v.y * depth * s_arm, v.z * s_arm))
-            # keep hands in front of the torso block, not inside it (smooth, no popping)
-            wx = min(1.0, max(0.0, (g["half_w"] - 0.2 - abs(loc.x)) / 0.5))
-            wz = min(1.0, max(0.0, (loc.z + 1.8) / 0.4)) * min(1.0, max(0.0, (0.5 - loc.z) / 0.4))
-            if wx * wz > 0:
-                loc.y = max(loc.y, 0.6 * wx * wz)
             return Cr + Rc @ loc
 
         T = to_rig(P[wr])
@@ -200,31 +200,116 @@ class Retargeter:
         pole_h = Vector((pole_h.x, pole_h.y * depth, pole_h.z))
         ext = min(1.0, hu.length / arm_len)          # keep her elbow bend
         l1, l2 = g["l1"], g["l2"]
-        y1 = (T - S).normalized() if (T - S).length > 1e-6 else Vector((0, 0, -1))
-        for _ in range(1):
-            Sp = S                              # shoulder joint; elbow/wrist offsets are in the joint vectors
-            d_vec = T - Sp
+        key = f"ua{side}"
+
+        def solve(T, pole_hint):
+            d_vec = T - S
             dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
-            # Roblox arms are short for the wide body: reach the mapped hand position, but never bend
-            # more than the dancer does (a straight human arm stays straight)
+            # Roblox arms differ from human ones: reach the mapped hand position, but never bend more
+            # than the dancer does (a straight human arm stays straight)
             d = min(max(reach * ext, min(d_vec.length, reach), abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
-            a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
-            h = max(l1 * l1 - a * a, 0.0) ** 0.5
-            pole = pole_h - dirT * pole_h.dot(dirT)
+            a_ = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+            h_ = max(l1 * l1 - a_ * a_, 0.0) ** 0.5
+            pole = pole_hint - dirT * pole_hint.dot(dirT)
             if pole.length < 1e-4:
                 pole = out - dirT * out.dot(dirT)
                 if pole.length < 1e-4:
                     pole = Rc.col[1].to_3d()
             pole.normalize()
-            E = Sp + dirT * a + pole * h
-            W_ = Sp + dirT * d
-            y1 = (E - Sp).normalized()
-        y2 = (W_ - E).normalized()
-        x1 = self._roll_axis(f"ua{side}", y1, chest_x, Rc)
-        # the forearm bends as one piece with the upper arm (no twist at the elbow = no "broken arm")
-        x2 = y1.rotation_difference(y2).to_matrix() @ x1
-        x2 = (x2 - y2 * x2.dot(y2)).normalized()
+            cands = []
+            side_ax = dirT.cross(pole)
+            # elbow direction: the dancer's first, then rotated around the shoulder->hand line
+            for ang in (0, 30, -30, 60, -60, 90, -90, 120, -120, 150, -150, 180):
+                ra = math.radians(ang)
+                pl = pole * math.cos(ra) + side_ax * math.sin(ra)
+                E = S + dirT * a_ + pl * h_
+                W_ = S + dirT * d
+                y1 = (E - S).normalized(); y2 = (W_ - E).normalized()
+                bend = y1.angle(y2) if y2.length > 1e-6 else 0.0
+                xn = self._peek_roll(key, y1, chest_x, Rc)          # natural roll of the upper arm
+                hx = y1.cross(y2)
+                if hx.length > 1e-6:
+                    hx.normalize()
+                    twist = math.degrees(hx.angle(xn)) if xn.length > 1e-6 else 0.0
+                else:
+                    hx, twist = xn.copy(), 0.0
+                # elbow = hinge: the upper arm rolls so the forearm always bends *forward* (anatomical);
+                # avoid twisting the shoulder beyond a human range and elbows/forearms inside the body
+                cost = abs(ang) / 180.0 + max(0.0, twist - 100.0) / 20.0
+                if h_ > 1e-3 and (self._hit_body(E) or self._hit_body(E.lerp(S, 0.5)) or self._hit_body(E.lerp(W_, 0.5))):
+                    cost += 3.0
+                cands.append((cost, E, W_, y1, y2, bend, xn, hx))
+                if ang == 0 and cost < 0.05:
+                    break
+            return min(cands, key=lambda c: c[0])
+
+        def rolls(c):
+            _, E, W_, y1, y2, bend, xn, hx = c
+            w = min(1.0, bend / math.radians(25))      # straight arm: hinge axis undefined -> natural roll
+            x1 = hx * w + xn * (1 - w)
+            x1 = x1 - y1 * x1.dot(y1)
+            x1 = x1.normalized() if x1.length > 1e-6 else xn
+            # the forearm turns about the hinge only: no twist at the elbow
+            x2 = y1.rotation_difference(y2).to_matrix() @ x1
+            x2 = (x2 - y2 * x2.dot(y2)).normalized()
+            return x1, x2
+
+        def frame3(v, sd):
+            v = v.normalized(); x = sd - v * sd.dot(v)
+            x = x.normalized() if x.length > 1e-6 else Vector((1, 0, 0))
+            return Matrix((x, v, x.cross(v))).transposed()
+
+        Fl2 = frame3(g["o2"], Vector((1, 0, 0))).transposed()
+        best = solve(T, pole_h)
+        # keep elbow, forearm and the whole hand out of the torso: push the hand target out and solve again
+        for _ in range(6):
+            _, E, W_, y1, y2, bend, xn, hx = best
+            x1, x2 = rolls(best)
+            tip = (frame3(y2, x2) @ Fl2) @ self.tip_rest[side]     # exactly how the hand will be turned
+            pts = (E, E.lerp(W_, 0.5), W_, W_ + tip * 0.5, W_ + tip)
+            hit = [p for p in pts if self._hit_body(p)]
+            if not hit:
+                break
+            T = T + self._push_out(hit[-1])
+            best = solve(T, pole_h)
+        _, E, W_, y1, y2, bend, xn, hx = best
+        x1, x2 = rolls(best)
+        self.prev_hinge[key] = (Rc.transposed() @ x1).normalized()
         return y1, y2, x1, x2
+
+    def _torso_local(self, bone, p):
+        M = self.pb[bone].matrix.inverted()
+        return M @ p
+
+    def _hit_body(self, p, margin: float = 0.0) -> bool:
+        from quality import slice_test
+        return any(slice_test(box, self._torso_local(bone, p)[:], margin)[0] for bone, box in self.tboxes.items())
+
+    def _push_out(self, p) -> Vector:
+        """Move (armature space) that brings point p out of the torso volume: mostly towards the front of
+        the body (arms crossing the chest pass in front of it), a bit outwards, just past the surface."""
+        from quality import slice_test
+        best = None
+        for bone, box in self.tboxes.items():
+            q = self._torso_local(bone, p)
+            inside, dx, dz, sl = slice_test(box, q[:])
+            if not inside:
+                continue
+            cx, hx, cz, hz = sl
+            fwd = self.pb[bone].bone.matrix_local.to_3x3().transposed() @ Vector((0, 1, 0))  # body front, bone-local
+            rad = Vector((dx, 0, dz))
+            dirl = Vector((fwd.x, 0, fwd.z)).normalized() * 1.0 + (rad.normalized() * 0.5 if rad.length > 1e-6 else Vector())
+            dirl.normalize()
+            # distance t along dirl to leave the ellipse (x-cx)^2/hx^2 + (z-cz)^2/hz^2 = 1, plus 8 %
+            ux, uz = dirl.x / hx, dirl.z / hz
+            px, pz = (q.x - cx) / hx, (q.z - cz) / hz
+            A = ux * ux + uz * uz; Bq = 2 * (px * ux + pz * uz); C = px * px + pz * pz - 1.0
+            t = (-Bq + max(Bq * Bq - 4 * A * C, 0.0) ** 0.5) / (2 * A) if A > 1e-9 else 0.0
+            t = t * 1.08 + 0.03
+            mv = self.pb[bone].matrix.to_3x3() @ (dirl * t)
+            if best is None or mv.length < best.length:
+                best = mv
+        return best if best is not None else Vector((0, 0, 0))
 
     def _peek_roll(self, key, y, chest_x, Rc):
         saved = self.prev_hinge.get(key)
@@ -386,6 +471,94 @@ def _close_loop(poses, keys):
             pz[b] = Matrix.Translation(loc) @ q.to_matrix().to_4x4()
 
 
+ARM_BONES = {"Left": ["FK_UpperArm.L", "FK_LowerArm.L", "FK_Hand.L"], "Right": ["FK_UpperArm.R", "FK_LowerArm.R", "FK_Hand.R"]}
+
+
+def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 6):
+    """Speed smoothing averages arm rotations and can pull a hand into the body. For each such frame,
+    turn the upper arm a little at the shoulder so the point inside the body comes out (forearm and
+    hand follow). Small turns keep the motion smooth; the speed limit is checked after every pass."""
+    from quality import hand_tips, slice_test, torso_boxes
+    boxes, tips = torso_boxes(arm), hand_tips(arm)
+    karr = np.array(keys); mw = arm.matrix_world; pb = arm.pose.bones
+
+    def push_world(p):
+        best = None
+        for bone, box in boxes.items():
+            Mb = mw @ pb[bone].matrix
+            q = Mb.inverted() @ p
+            inside, dx, dz, sl = slice_test(box, q[:])
+            if not inside:
+                continue
+            cx, hx, cz, hz = sl
+            fwd = pb[bone].bone.matrix_local.to_3x3().transposed() @ Vector((0, 1, 0))
+            rad = Vector((dx, 0, dz))
+            dl = Vector((fwd.x, 0, fwd.z)).normalized() + (rad.normalized() * 0.5 if rad.length > 1e-6 else Vector())
+            dl.normalize()
+            ux, uz, px, pz = dl.x / hx, dl.z / hz, (q.x - cx) / hx, (q.z - cz) / hz
+            A = ux * ux + uz * uz; Bq = 2 * (px * ux + pz * uz); C = px * px + pz * pz - 1.0
+            t = (-Bq + max(Bq * Bq - 4 * A * C, 0.0) ** 0.5) / (2 * A) if A > 1e-9 else 0.0
+            mv = Mb.to_3x3() @ (dl * (t * 1.15 + 0.04))
+            if best is None or mv.length < best.length:
+                best = mv
+        return best
+
+    cur = [dict(p) for p in poses]
+    for _ in range(passes):
+        _write_keys(arm, sc, cur, keys, n)
+        fixes = {}
+        for f in range(sc.frame_start, sc.frame_end + 1):
+            sc.frame_set(f)
+            for side, sfx in (("Left", "L"), ("Right", "R")):
+                la, hd = pb[f"{side}LowerArm"], pb[f"{side}Hand"]
+                E, W = mw @ la.head, mw @ hd.head
+                tip = mw @ (hd.matrix @ tips[side])
+                pts = [E, E.lerp(W, 0.5), W, W.lerp(tip, 0.5), tip]
+                moves = [(p, push_world(p)) for p in pts]
+                moves = [(p, m) for p, m in moves if m is not None]
+                if not moves:
+                    continue
+                p, mv = max(moves, key=lambda pm: pm[1].length)
+                S = mw @ pb[f"FK_UpperArm.{sfx}"].head
+                R = (p - S).rotation_difference(p + mv - S)      # turn the whole arm at the shoulder
+                k = int(np.argmin(np.abs(karr - (f - 1))))
+                if k not in fixes or R.angle > fixes[k][1].angle:
+                    fixes[k] = (sfx, R, f)
+        if not fixes:
+            break
+        trial = [dict(p) for p in cur]
+        for k, (sfx, R, f) in fixes.items():
+            sc.frame_set(keys[k] + 1)
+            b = pb[f"FK_UpperArm.{sfx}"]
+            for kk, w in ((k, 1.0), (k - 1, 0.5), (k + 1, 0.5)):
+                if not 0 <= kk < len(trial):
+                    continue
+                sc.frame_set(keys[kk] + 1)
+                M = b.matrix.copy()
+                Rw = Quaternion().slerp(R, w).to_matrix()
+                nm = (Rw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                b.matrix = nm
+                bpy.context.view_layer.update()
+                trial[kk][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
+        if loop:
+            _close_loop(trial, keys)
+        _write_keys(arm, sc, trial, keys, n)
+        if _part_speeds(arm, sc).max() >= 0.97:
+            break
+        cur = trial
+    _write_keys(arm, sc, cur, keys, n)
+    return cur
+
+
+def _side_hit(arm, boxes, tips, side) -> bool:
+    from quality import _inside
+    mw = arm.matrix_world; pb = arm.pose.bones
+    la, hd = pb[f"{side}LowerArm"], pb[f"{side}Hand"]
+    E, W = mw @ la.head, mw @ hd.head
+    tip = mw @ (hd.matrix @ tips[side])
+    return any(_inside(arm, boxes, q) for q in (E, E.lerp(W, 0.5), W, W.lerp(tip, 0.5), tip))
+
+
 def _soften_poses(poses, centers, radius: int, width: int):
     """Local moving average of bone rotations (quaternions) / translations around the given keys."""
     nk = len(poses); out = [dict(p) for p in poses]
@@ -485,6 +658,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     # Speed limit (Roblox: < 1 stud per frame). Smooth the *solved rig motion* around the fast frames:
     # low-pass on the output always converges (smoothing the input could create new spikes in the IK).
     poses = _solve(arm, W, rootx, depthf, keys, loop)
+    raw_poses = [dict(p) for p in poses]          # collision-checked solve, before speed smoothing
     karr = np.array(keys)
     MAX_IT = 24
     for it in range(MAX_IT + 1):
@@ -499,6 +673,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         poses = _soften_poses(poses, kfast, radius=2 + it // 3, width=1 + it // 4)
         if loop:
             _close_loop(poses, keys)
+    poses = _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop)
     return arm, sc, softened
 
 
@@ -554,6 +729,14 @@ def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
         "sambungan_loop_derajat": {"value": round(seam, 1), "limit": "kecil = loop mulus", "ok": True,
                                    "warn": bool(seam > 30)},
     }
+    from quality import clip_checks
+    q = clip_checks(arm, sc)            # % of frames with each problem
+    checks["siku_terbalik_persen"] = {"value": q["terbalik"], "limit": "0 (siku menekuk ke belakang)",
+                                      "ok": True, "warn": bool(q["terbalik"] > 3)}
+    checks["siku_miring_persen"] = {"value": q["miring"], "limit": "kecil (siku menekuk ke samping)",
+                                    "ok": True, "warn": bool(q["miring"] > 10)}
+    checks["tembus_badan_persen"] = {"value": q["tembus"], "limit": "kecil (lengan masuk ke badan)",
+                                     "ok": True, "warn": bool(q["tembus"] > 5)}
     return checks, pos, names
 
 
