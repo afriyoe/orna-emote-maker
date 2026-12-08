@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_06",
   "video": "input/orna_emote_viral_06.mp4",
-  "created": "2026-12-09 01:37 WIB",
+  "created": "2026-12-09 03:19 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -32,8 +32,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 5.68,
-      "asli": 6.859999999999999
+      "halus": 1.7800000000000002,
+      "asli": 1.8399999999999999
     }
   },
   "validation": {
@@ -44,11 +44,11 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.758,
+        "value": 0.755,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
         "value": 0.555,
@@ -63,7 +63,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.71,
+        "value": 0.96,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -110,20 +110,20 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 28.4,
+        "value": 8.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
           "0-1": 7.0,
           "1-2": 0.0,
-          "2-3": 20.0,
-          "3-4": 57.0,
-          "4-5": 20.0,
-          "5-6": 63.0,
-          "6-7": 70.0,
+          "2-3": 10.0,
+          "3-4": 43.0,
+          "4-5": 10.0,
+          "5-6": 0.0,
+          "6-7": 10.0,
           "7-8": 0.0,
-          "8-9": 20.0,
+          "8-9": 0.0,
           "9-10": 0.0
         }
       }
