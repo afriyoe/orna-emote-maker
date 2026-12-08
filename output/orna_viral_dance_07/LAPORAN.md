@@ -6,8 +6,8 @@
 
 ## Bagian video
 
-- Diambil dari detik **0.0 – 8.0** (otomatis (bagian paling aktif))
-- Panjang emote: **7.97 detik** (240 frame, 30 fps)
+- Diambil dari detik **1.2 – 10.2** (manual)
+- Panjang emote: **8.97 detik** (270 frame, 30 fps)
 - Orang yang diambil: **terbesar**
 - Orang terlacak di 100% frame video
 
@@ -20,17 +20,17 @@
 
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
-| Durasi (detik) | 7.97 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.7 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.367 | sekecil mungkin (< 1.0) | ✅ |
+| Durasi (detik) | 8.97 | < 10 | ✅ |
+| Gerak tercepat (stud/frame) | 0.97 | < 1.0 | ⚠️ |
+| Geser badan maks (stud) | 0.325 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
-| Kaki meluncur (stud/detik) | 1.38 | kecil (telapak menapak diam) | ✅ |
+| Kaki meluncur (stud/detik) | 1.25 | kecil (telapak menapak diam) | ✅ |
 | Tembus (mesh asli patung, % frame) | 0.0 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
 | Tembus badan (% frame, badan blocky + manusia tinggi) | 0.0 | 0 (siku/lengan/tangan masuk badan) | ✅ |
 | Lengan/kaki terpelintir (% frame) | 0.0 | 0 (lengan/kaki berputar di porosnya) | ✅ |
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
-| Gerak patah/kedutan (% frame) | 0.0 | 0 (berputar > 35° per frame) | ✅ |
-| Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
+| Gerak patah/kedutan (% frame) | 0.7 | 0 (berputar > 35° per frame) | ✅ |
+| Total frame bermasalah (%) | 0.7 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
 
 ## File
 
@@ -46,4 +46,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-08 21:50 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 22:13 WIB · Blender 5.2.1 LTS_
