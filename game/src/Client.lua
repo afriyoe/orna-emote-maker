@@ -1030,40 +1030,47 @@ local function templateFor(s, si, idx)
 	return accountMode and list[(idx - 1) % #list + 1] or list[(idx + si - 2) % #list + 1]
 end
 
-local revealRig, prepareNext
--- buat avatar lebih dulu lalu sembunyikan jauh di bawah; saat ganti pakaian cukup dipindah ke tempatnya
-local function hideRig(rig)
-	if not rig then return nil end
-	rig:SetAttribute("ShowCF", rig:GetPivot())
-	rig:PivotTo(rig:GetPivot() + HIDE)
-	return rig
-end
+-- Kumpulan avatar per penari dibuat SEKALI sebelum mulai (saat layar "Menyiapkan"), lalu saat ganti pakaian
+-- cukup dipindah/tukar: tidak ada pembuatan avatar di tengah rekaman -> tidak tersendat.
+local POOL_MAX = Config.OUTFIT_POOL_MAX or 6
 
-revealRig = function(rig)
-	if not rig then return nil end
-	local cf = rig:GetAttribute("ShowCF")
-	if cf then rig:PivotTo(cf) end
-	-- samakan lagi posisi gerakan tarian dengan penari lain
+local function setRigActive(rig, on, cf)
+	if not rig or not cf then return end
 	local hum = rig:FindFirstChildOfClass("Humanoid")
 	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-			local len = tr.Length > 0 and tr.Length or 1
-			tr.TimePosition = (os.clock() - danceClock) % len
+	if on then
+		rig:PivotTo(cf)
+		if animator then
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+				local len = tr.Length > 0 and tr.Length or 1
+				tr.TimePosition = (os.clock() - danceClock) % len
+				tr:AdjustSpeed(1)
+			end
 		end
+	else
+		if animator then
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do tr:AdjustSpeed(0) end
+		end
+		rig:PivotTo(cf + HIDE)
 	end
-	return rig
 end
 
-prepareNext = function(s, si, idx)
-	if s.prepared then
-		if s.prepared.model then s.prepared.model:Destroy() end
-		if s.prepared.refl then s.prepared.refl:Destroy() end
+local function buildPools()
+	for si, s in ipairs(slots) do
+		s.pool = {}
+		local n = math.min(#s.templates, POOL_MAX)
+		if n > 1 then
+			for k = 1, n do
+				local tpl = templateFor(s, si, k)
+				local m = placeRig(tpl, s, false)
+				local r = placeRig(tpl, s, true)
+				local entry = { model = m, refl = r, cf = m and m:GetPivot(), rcf = r and r:GetPivot() }
+				setRigActive(m, false, entry.cf); setRigActive(r, false, entry.rcf)
+				table.insert(s.pool, entry)
+				RunService.Heartbeat:Wait()
+			end
+		end
 	end
-	local tpl = templateFor(s, si, idx)
-	s.prepared = { idx = idx, model = hideRig(placeRig(tpl, s, false)) }
-	RunService.Heartbeat:Wait()
-	s.prepared.refl = hideRig(placeRig(tpl, s, true))
 end
 
 local function switchAll(withFx)
@@ -1092,32 +1099,33 @@ local function switchAll(withFx)
 	for si, s in ipairs(slots) do
 		local list = s.templates
 		if #list > 0 and changing[si] then
-			local newModel, newRefl
-			if s.prepared and s.prepared.idx == outfitIdx then
-				-- avatar pakaian berikutnya sudah disiapkan diam-diam: tinggal ditukar (tanpa tersendat)
-				newModel, newRefl = revealRig(s.prepared.model), revealRig(s.prepared.refl)
-				s.prepared = nil
+			if s.pool and #s.pool > 1 then
+				-- tukar dengan avatar dari kumpulan (sudah dibuat sebelumnya)
+				local nextE = s.pool[(outfitIdx - 1) % #s.pool + 1]
+				if s.active and s.active ~= nextE then
+					setRigActive(s.active.model, false, s.active.cf); setRigActive(s.active.refl, false, s.active.rcf)
+				end
+				setRigActive(nextE.model, true, nextE.cf); setRigActive(nextE.refl, true, nextE.rcf)
+				s.active = nextE
+				s.model, s.refl = nextE.model, nextE.refl
 			else
 				local tpl = templateFor(s, si, outfitIdx)
-				newModel = placeRig(tpl, s, false)
-				newRefl = placeRig(tpl, s, true)
+				local newModel = placeRig(tpl, s, false)
+				local newRefl = placeRig(tpl, s, true)
+				if s.model then s.model:Destroy() end
+				if s.refl then s.refl:Destroy() end
+				s.model, s.refl = newModel, newRefl
 			end
-			if s.model then s.model:Destroy() end
-			if s.refl then s.refl:Destroy() end
-			s.model, s.refl = newModel, newRefl
 		end
 	end
-	-- siapkan pakaian berikutnya, satu penari per frame supaya HP tidak tersendat
-	task.spawn(function()
-		for si, s in ipairs(slots) do
-			if #s.templates > 1 and changing[si] then
-				RunService.Heartbeat:Wait()
-				prepareNext(s, si, outfitIdx + 1)
-			end
-		end
-	end)
 end
 
+if selection.change then
+	statusLabel.Text = "Menyiapkan pakaian penari..."
+	statusLabel.Visible = true
+	buildPools()
+	statusLabel.Visible = false
+end
 switchAll(true)
 
 if selection.change then

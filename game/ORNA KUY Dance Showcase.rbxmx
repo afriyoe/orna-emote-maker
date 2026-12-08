@@ -1,4 +1,4 @@
-<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4"><Item class="Script" referent="RBX8863D7C96B7A4AC78392AA2C8C48EC54"><Properties><string name="Name">OrnaShowcase</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — SERVER
+<roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" version="4"><Item class="Script" referent="RBX04DB028992A844B7870E7F7E2C21FF74"><Properties><string name="Name">OrnaShowcase</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — SERVER
 -- Taruh di ServerScriptService (bersama child: Config, OrnaShowcaseGui).
 -- Tugas: ambil item & emote ORNA KUY dari katalog, rakit outfit dengan body
 -- terkunci, buat rig per outfit, lalu kirim ke client untuk direkam.
@@ -880,7 +880,7 @@ if not ok then
 	status("ERROR: " .. tostring(err))
 	warn("[ORNA] " .. tostring(err))
 end
-]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBXCA615A4908624BB5BDF5A03FCB6EB0D8"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — CONFIG
+]]></ProtectedString></Properties><Item class="ModuleScript" referent="RBXBE875AEAC2864C9C8F468C0A334F4E97"><Properties><string name="Name">Config</string><ProtectedString name="Source"><![CDATA[-- ORNA KUY Dance Showcase — CONFIG
 -- Ubah nilai di sini saja. Script lain tidak perlu disentuh.
 
 local Config = {}
@@ -1136,7 +1136,7 @@ Config.SPLASH = true             -- percikan butir air kecil
 Config.FOOT_TOUCH_HEIGHT = 0.35  -- seberapa dekat kaki ke air dianggap menyentuh
 
 return Config
-]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBXFE0FBC4C7025436FB696103377775987"><Properties><string name="Name">Locations</string><ProtectedString name="Source"><![CDATA[--[[ ORNA KUY — pilihan lokasi ("studio")
+]]></ProtectedString></Properties></Item><Item class="ModuleScript" referent="RBX3C7C9A2846A8417CB2074FA8766D493E"><Properties><string name="Name">Locations</string><ProtectedString name="Source"><![CDATA[--[[ ORNA KUY — pilihan lokasi ("studio")
 Lokasi yang tidak dipakai tidak pernah tampil (disimpan di ServerStorage / tidak dibangun), jadi tetap ringan.
   ocean  = Lautan Piano (dunia bawaan di Workspace)
   garage = Garasi Malam (dibangun script saat dipilih; mobil dari model impor "GarageCars" kalau ada)
@@ -1697,7 +1697,7 @@ function Locations.isValid(key)
 end
 
 return Locations
-]]></ProtectedString></Properties></Item><Item class="ScreenGui" referent="RBXEA0903BB7E0346FB97A17DDA9AD7BEA2"><Properties><string name="Name">OrnaShowcaseGui</string><bool name="ResetOnSpawn">false</bool><bool name="IgnoreGuiInset">true</bool></Properties><Item class="LocalScript" referent="RBX7A4B4131847E49808B7072D98B620815"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[-- ORNA Dance Showcase — CLIENT
+]]></ProtectedString></Properties></Item><Item class="ScreenGui" referent="RBX75E8C15A3A6E41BFBC7488B6F4FB2A43"><Properties><string name="Name">OrnaShowcaseGui</string><bool name="ResetOnSpawn">false</bool><bool name="IgnoreGuiInset">true</bool></Properties><Item class="LocalScript" referent="RBX1C5F53EA5B1E4C049E3C481699E8A97C"><Properties><string name="Name">Client</string><ProtectedString name="Source"><![CDATA[-- ORNA Dance Showcase — CLIENT
 -- Menu pilih emote + posisi, beberapa penari sekaligus, kamera drone,
 -- stiker toko & kartu produk (bisa digeser), riak air, pantulan.
 
@@ -2729,40 +2729,47 @@ local function templateFor(s, si, idx)
 	return accountMode and list[(idx - 1) % #list + 1] or list[(idx + si - 2) % #list + 1]
 end
 
-local revealRig, prepareNext
--- buat avatar lebih dulu lalu sembunyikan jauh di bawah; saat ganti pakaian cukup dipindah ke tempatnya
-local function hideRig(rig)
-	if not rig then return nil end
-	rig:SetAttribute("ShowCF", rig:GetPivot())
-	rig:PivotTo(rig:GetPivot() + HIDE)
-	return rig
-end
+-- Kumpulan avatar per penari dibuat SEKALI sebelum mulai (saat layar "Menyiapkan"), lalu saat ganti pakaian
+-- cukup dipindah/tukar: tidak ada pembuatan avatar di tengah rekaman -> tidak tersendat.
+local POOL_MAX = Config.OUTFIT_POOL_MAX or 6
 
-revealRig = function(rig)
-	if not rig then return nil end
-	local cf = rig:GetAttribute("ShowCF")
-	if cf then rig:PivotTo(cf) end
-	-- samakan lagi posisi gerakan tarian dengan penari lain
+local function setRigActive(rig, on, cf)
+	if not rig or not cf then return end
 	local hum = rig:FindFirstChildOfClass("Humanoid")
 	local animator = hum and hum:FindFirstChildOfClass("Animator")
-	if animator then
-		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
-			local len = tr.Length > 0 and tr.Length or 1
-			tr.TimePosition = (os.clock() - danceClock) % len
+	if on then
+		rig:PivotTo(cf)
+		if animator then
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+				local len = tr.Length > 0 and tr.Length or 1
+				tr.TimePosition = (os.clock() - danceClock) % len
+				tr:AdjustSpeed(1)
+			end
 		end
+	else
+		if animator then
+			for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do tr:AdjustSpeed(0) end
+		end
+		rig:PivotTo(cf + HIDE)
 	end
-	return rig
 end
 
-prepareNext = function(s, si, idx)
-	if s.prepared then
-		if s.prepared.model then s.prepared.model:Destroy() end
-		if s.prepared.refl then s.prepared.refl:Destroy() end
+local function buildPools()
+	for si, s in ipairs(slots) do
+		s.pool = {}
+		local n = math.min(#s.templates, POOL_MAX)
+		if n > 1 then
+			for k = 1, n do
+				local tpl = templateFor(s, si, k)
+				local m = placeRig(tpl, s, false)
+				local r = placeRig(tpl, s, true)
+				local entry = { model = m, refl = r, cf = m and m:GetPivot(), rcf = r and r:GetPivot() }
+				setRigActive(m, false, entry.cf); setRigActive(r, false, entry.rcf)
+				table.insert(s.pool, entry)
+				RunService.Heartbeat:Wait()
+			end
+		end
 	end
-	local tpl = templateFor(s, si, idx)
-	s.prepared = { idx = idx, model = hideRig(placeRig(tpl, s, false)) }
-	RunService.Heartbeat:Wait()
-	s.prepared.refl = hideRig(placeRig(tpl, s, true))
 end
 
 local function switchAll(withFx)
@@ -2791,32 +2798,33 @@ local function switchAll(withFx)
 	for si, s in ipairs(slots) do
 		local list = s.templates
 		if #list > 0 and changing[si] then
-			local newModel, newRefl
-			if s.prepared and s.prepared.idx == outfitIdx then
-				-- avatar pakaian berikutnya sudah disiapkan diam-diam: tinggal ditukar (tanpa tersendat)
-				newModel, newRefl = revealRig(s.prepared.model), revealRig(s.prepared.refl)
-				s.prepared = nil
+			if s.pool and #s.pool > 1 then
+				-- tukar dengan avatar dari kumpulan (sudah dibuat sebelumnya)
+				local nextE = s.pool[(outfitIdx - 1) % #s.pool + 1]
+				if s.active and s.active ~= nextE then
+					setRigActive(s.active.model, false, s.active.cf); setRigActive(s.active.refl, false, s.active.rcf)
+				end
+				setRigActive(nextE.model, true, nextE.cf); setRigActive(nextE.refl, true, nextE.rcf)
+				s.active = nextE
+				s.model, s.refl = nextE.model, nextE.refl
 			else
 				local tpl = templateFor(s, si, outfitIdx)
-				newModel = placeRig(tpl, s, false)
-				newRefl = placeRig(tpl, s, true)
+				local newModel = placeRig(tpl, s, false)
+				local newRefl = placeRig(tpl, s, true)
+				if s.model then s.model:Destroy() end
+				if s.refl then s.refl:Destroy() end
+				s.model, s.refl = newModel, newRefl
 			end
-			if s.model then s.model:Destroy() end
-			if s.refl then s.refl:Destroy() end
-			s.model, s.refl = newModel, newRefl
 		end
 	end
-	-- siapkan pakaian berikutnya, satu penari per frame supaya HP tidak tersendat
-	task.spawn(function()
-		for si, s in ipairs(slots) do
-			if #s.templates > 1 and changing[si] then
-				RunService.Heartbeat:Wait()
-				prepareNext(s, si, outfitIdx + 1)
-			end
-		end
-	end)
 end
 
+if selection.change then
+	statusLabel.Text = "Menyiapkan pakaian penari..."
+	statusLabel.Visible = true
+	buildPools()
+	statusLabel.Visible = false
+end
 switchAll(true)
 
 if selection.change then
