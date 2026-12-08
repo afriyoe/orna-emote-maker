@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 20:25 WIB",
+  "created": "2026-12-08 21:41 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -24,7 +24,7 @@
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 5,
   "kaki_terlihat": {
-    "L": 0.99,
+    "L": 1.0,
     "R": 1.0,
     "naik_turun_cm": 1.1
   },
@@ -50,14 +50,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.705,
+        "value": 0.794,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.356,
+        "value": 0.354,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -69,7 +69,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.4,
+        "value": 0.96,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -109,13 +109,13 @@
         "warn": false,
         "detail": {
           "LeftUpperLeg": 0.4,
-          "RightFoot": 0.7,
+          "RightFoot": 0.4,
           "RightLowerLeg": 0.7,
           "RightUpperLeg": 0.7
         }
       },
       "frame_bermasalah_persen": {
-        "value": 0.7,
+        "value": 1.1,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
