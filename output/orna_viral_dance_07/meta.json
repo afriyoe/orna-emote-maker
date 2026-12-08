@@ -1,22 +1,22 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 22:13 WIB",
+  "created": "2026-12-09 01:38 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
-    "mulai": 1.2,
-    "durasi": 9.0,
+    "mulai": "auto",
+    "durasi": 9.5,
     "loop": true,
     "geser_badan": 0.6,
     "kedalaman": 0.55,
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 1.2,
-    "end_s": 10.2,
-    "frames": 270,
-    "mode": "manual"
+    "start_s": 0.0,
+    "end_s": 9.5,
+    "frames": 285,
+    "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 12.27,
   "tracked_ratio": 1.0,
@@ -42,22 +42,29 @@
       "spin": false
     }
   ],
+  "varian": {
+    "dipilih": "halus",
+    "skor": {
+      "halus": 3.7,
+      "asli": 4.0600000000000005
+    }
+  },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 8.97,
+        "value": 9.47,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.97,
+        "value": 0.749,
         "limit": "< 1.0",
         "ok": true,
-        "warn": true,
-        "dihaluskan_otomatis": 9
+        "warn": false,
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.325,
+        "value": 0.408,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -69,17 +76,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.25,
+        "value": 1.8,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftLowerLeg~RightFoot": 0.4
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -118,11 +127,29 @@
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 14.0,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 80.0,
+          "1-2": 0.0,
+          "2-3": 0.0,
+          "3-4": 10.0,
+          "4-5": 13.0,
+          "5-6": 0.0,
+          "6-7": 20.0,
+          "7-8": 0.0,
+          "8-9": 3.0,
+          "9-10": 0.0
+        }
       }
     },
     "bake": {
-      "keyframes": 270,
-      "seconds": 8.967
+      "keyframes": 285,
+      "seconds": 9.467
     },
     "blender": "5.2.1 LTS"
   }
