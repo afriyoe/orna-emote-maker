@@ -58,6 +58,13 @@ def write_report(outdir: Path, meta: dict) -> None:
         (outdir / "LAPORAN.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
         return
     seg = meta["segment"]; checks = meta["validation"]["checks"]
+    if meta.get("revisi_terakhir"):
+        r = meta["revisi_terakhir"]
+        lines += [f"**Revisi terakhir ({r.get('waktu', '')}):** detik {r['detik'][0]}-{r['detik'][1]} dibuat ulang "
+                  f"(varian {r['dipilih']}), frame bermasalah {r['frame_bermasalah_sebelum']}% -> "
+                  f"{r['frame_bermasalah_sesudah']}%. Bagian lain tidak diubah.", ""]
+    if meta.get("error_revisi"):
+        lines += [f"**Revisi terakhir GAGAL:** {meta['error_revisi']} (emote lama tetap dipakai)", ""]
     ok_all = all(c["ok"] for c in checks.values())
     lines += [f"**Status: {'SIAP UPLOAD ✅' if ok_all else 'PERLU DICEK ⚠️'}**", "",
               f"![preview](preview.gif)", "",
@@ -136,6 +143,7 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
               "--start", str(seg["start_s"]), "--frames", str(seg["frames"]), "--workdir", str(work),
               "--mp4", str(tmp_out / "preview.mp4"), "--gif", str(tmp_out / "preview.gif")])
         meta["status"] = "ok"
+        save_data(work, tmp_out)
         if outdir.exists():
             shutil.rmtree(outdir)
         shutil.copytree(tmp_out, outdir)
@@ -198,6 +206,82 @@ def retarget_best(work: Path, name: str, st, addon: Path):
     return vw / "out", {"dipilih": best, "skor": scores}
 
 
+def save_data(work: Path, out: Path) -> None:
+    """Keep the cleaned motion with the emote (~0.5 MB) so later partial revisions need no re-tracking."""
+    d = out / "_data"; d.mkdir(parents=True, exist_ok=True)
+    for f in ("motion.npz", "joints.npz", "clean.json"):
+        if (work / f).exists():
+            shutil.copy(work / f, d / f)
+
+
+def process_revisi(video: Path, overrides: dict, model: Path, addon: Path, window: str) -> dict:
+    """Re-make only seconds A-B of an existing emote; every other frame stays exactly the same."""
+    import revise
+    name = slugify(video.stem)
+    outdir = OUTPUT_DIR / name
+    work = ROOT / ".work" / name
+    meta_f = outdir / "meta.json"
+    if not meta_f.exists():
+        raise SystemExit(f"{name}: belum ada emote untuk direvisi, proses penuh dulu")
+    meta = json.loads(meta_f.read_text())
+    try:
+        src = video
+        if video.suffix.lower() in LINK_EXTS:
+            print("::group::0 Download video dari link", flush=True)
+            try:
+                src, _ = download(video)
+            finally:
+                print("::endgroup::", flush=True)
+        st = load_settings(video, {**(meta.get("settings") or {}), **{k: v for k, v in overrides.items() if v}})
+        rig_file = RIGS[st.rig]["file"]
+        work.mkdir(parents=True, exist_ok=True)
+        print("::group::Revisi sebagian", flush=True)
+        t = time.time()
+        try:
+            info = revise.revise(name, window, OUTPUT_DIR, ROOT / ".work", rig_file, RIGS["blocky"]["file"], addon)
+        except revise.RevisiError as e:
+            if str(e) != "NO_DATA":
+                raise
+            print("Emote lama belum menyimpan data gerak: lacak ulang sekali (bagian lain tetap tidak berubah)")
+            step("Melacak pose dari video", [str(HERE / "track.py"), str(src), "--model", str(model), "--person",
+                                             st.orang, "--workdir", str(work)])
+            step("Membersihkan gerakan", [str(HERE / "clean.py"), str(work / "pose.npz"), str(src), "--out",
+                                          str(work / "motion.npz"), "--meta", str(work / "clean.json"),
+                                          "--overrides", json.dumps(meta.get("settings") or {})])
+            save_data(work, outdir)
+            info = revise.revise(name, window, OUTPUT_DIR, ROOT / ".work", rig_file, RIGS["blocky"]["file"], addon)
+        print(f"({time.time() - t:.0f} s)\n::endgroup::", flush=True)
+        anim = next(outdir.glob("ORNA_*.rbxanim"))
+        blend = outdir / f"ORNA_{name}.blend"
+        step("Memperbarui file .blend", [str(ROOT / "tools" / "rbxview.py"), str(anim), str(rig_file), str(blend)])
+        norm = work / "normalized.mp4"
+        if not norm.exists():
+            from track import normalise_video
+            normalise_video(src, norm)
+        seg = meta["segment"]
+        joints = outdir / "_data" / "joints.npz"
+        if joints.exists():
+            step("Memperbarui preview", [str(HERE / "preview.py"), "--blend", str(blend), "--joints", str(joints),
+                                         "--video", str(norm), "--start", str(seg["start_s"]), "--frames",
+                                         str(seg["frames"]), "--workdir", str(work), "--mp4",
+                                         str(outdir / "preview.mp4"), "--gif", str(outdir / "preview.gif")])
+        meta.setdefault("riwayat_revisi", []).append(
+            {**info, "waktu": dt.datetime.now(dt.timezone(dt.timedelta(hours=7))).strftime("%Y-%m-%d %H:%M WIB")})
+        meta["revisi_terakhir"] = meta["riwayat_revisi"][-1]
+        meta.pop("error", None)
+        meta["status"] = "ok"
+    except (StepError, SettingsError, DownloadError) as e:
+        meta["error_revisi"] = str(e)
+    except Exception as e:
+        traceback.print_exc()
+        meta["error_revisi"] = f"Revisi gagal: {e}"
+    write_json(meta_f, meta)
+    write_report(outdir, meta)
+    if "error_revisi" in meta:
+        meta = {**meta, "status": "error", "error": meta["error_revisi"]}
+    return meta
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("videos", nargs="*", type=Path)
@@ -207,7 +291,9 @@ def main(argv=None):
     ap.add_argument("--addon", type=Path, default=ROOT / ".cache" / "Blender-Animations-Plugin")
     for k in ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman", "rig"):
         ap.add_argument(f"--{k}", default=None)
+    ap.add_argument("--revisi", default=None, help="hanya buat ulang detik A-B (contoh 2-4), sisanya tetap")
     a = ap.parse_args(argv)
+    revisi = (a.revisi or os.environ.get("INPUT_REVISI", "") if a.from_env else a.revisi or "").strip()
     keys = ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman", "rig")
     overrides = {k: getattr(a, k) for k in keys}
     if a.from_env:
@@ -229,7 +315,10 @@ def main(argv=None):
             print(f"Lewati {v.name}: bukan file video yang didukung")
             continue
         print(f"=== Memproses {v.name} ===", flush=True)
-        results.append(process(v, overrides, a.model.resolve(), a.addon.resolve()))
+        if revisi:
+            results.append(process_revisi(v, overrides, a.model.resolve(), a.addon.resolve(), revisi))
+        else:
+            results.append(process(v, overrides, a.model.resolve(), a.addon.resolve()))
     for m in results:
         print(f"{m['name']}: {m['status']} {m.get('error', '')}")
     return 0 if results and all(m["status"] == "ok" for m in results) else 1

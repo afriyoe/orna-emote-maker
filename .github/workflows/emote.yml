@@ -35,6 +35,10 @@ on:
         type: choice
         options: ["ikuti pengaturan", "rthro", "blocky", "rthro_slender"]
         default: "ikuti pengaturan"
+      revisi:
+        description: "Revisi sebagian: hanya buat ulang detik A-B (contoh 2-4), sisanya tetap. Kosongkan = proses penuh"
+        required: false
+        default: ""
       ulang_semua:
         description: "Proses ulang SEMUA video di input/"
         type: boolean
@@ -163,6 +167,7 @@ jobs:
           INPUT_DURASI: ${{ inputs.durasi }}
           INPUT_LOOP: ${{ inputs.loop }}
           INPUT_RIG: ${{ inputs.rig }}
+          INPUT_REVISI: ${{ inputs.revisi }}
         run: |
           mkdir -p .work
           printf '%s\n' "${{ matrix.file }}" > .work/videos.txt
