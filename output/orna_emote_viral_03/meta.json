@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_03",
   "video": "input/orna_emote_viral_03.mp4",
-  "created": "2026-12-09 01:37 WIB",
+  "created": "2026-12-09 03:19 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -32,8 +32,8 @@
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 3.7,
-      "asli": 2.9600000000000004
+      "halus": 5.1,
+      "asli": 4.420000000000001
     }
   },
   "validation": {
@@ -44,7 +44,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.849,
+        "value": 0.809,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -63,7 +63,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.27,
+        "value": 1.29,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -110,20 +110,20 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 14.8,
+        "value": 22.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 0.0,
+          "0-1": 43.0,
           "1-2": 0.0,
           "2-3": 0.0,
-          "3-4": 17.0,
+          "3-4": 33.0,
           "4-5": 40.0,
-          "5-6": 7.0,
+          "5-6": 3.0,
           "6-7": 30.0,
           "7-8": 17.0,
-          "8-9": 20.0,
+          "8-9": 30.0,
           "9-10": 7.0
         }
       }
