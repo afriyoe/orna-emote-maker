@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 18:26 WIB",
+  "created": "2026-12-08 19:50 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -19,14 +19,14 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 12.27,
-  "tracked_ratio": 0.997,
+  "tracked_ratio": 1.0,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 6,
+  "tangan_tertutup_diisi_frame": 5,
   "kaki_terlihat": {
     "L": 1.0,
     "R": 1.0,
-    "naik_turun_cm": 1.0
+    "naik_turun_cm": 1.1
   },
   "turns_repaired": [
     {
@@ -50,14 +50,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.683,
+        "value": 0.788,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.532,
+        "value": 0.36,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -69,10 +69,10 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.41,
+        "value": 0.89,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "tembus_mesh_persen": {
         "value": 0.0,
@@ -103,14 +103,19 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftUpperLeg": 0.4,
+          "RightFoot": 1.1,
+          "RightLowerLeg": 1.1,
+          "RightUpperLeg": 1.1
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
