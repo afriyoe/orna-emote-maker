@@ -38,7 +38,8 @@
       "account": "headless_m"
     }
   ],
-  "status": "running",
+  "status": "done",
   "started": "2026-12-08T03:52:22Z",
-  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47982125598"
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47982125598",
+  "finished": "2026-12-08T03:55:13Z"
 }
