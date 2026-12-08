@@ -6,7 +6,7 @@
 
 ## Bagian video
 
-- Diambil dari detik **4.1 – 13.6** (otomatis (bagian paling aktif))
+- Diambil dari detik **3.6 – 13.1** (otomatis (bagian paling aktif))
 - Panjang emote: **9.47 detik** (285 frame, 30 fps)
 - Orang yang diambil: **terbesar**
 - Orang terlacak di 100% frame video
@@ -16,13 +16,13 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.814 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.365 | sekecil mungkin (< 1.0) | ✅ |
+| Gerak tercepat (stud/frame) | 0.905 | < 1.0 | ⚠️ |
+| Geser badan maks (stud) | 0.369 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 | siku_terbalik_persen | 0.0 | 0 (siku menekuk ke belakang) | ✅ |
 | siku_miring_persen | 0.0 | kecil (siku menekuk ke samping) | ✅ |
-| tembus_badan_persen | 6.3 | kecil (lengan masuk ke badan) | ⚠️ |
-| Kaki meluncur (stud/detik) | 0.73 | kecil (telapak menapak diam) | ✅ |
+| tembus_badan_persen | 0.0 | kecil (lengan masuk ke badan) | ✅ |
+| Kaki meluncur (stud/detik) | 0.53 | kecil (telapak menapak diam) | ✅ |
 
 ## File
 
@@ -38,4 +38,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-08 11:37 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 12:44 WIB · Blender 5.2.1 LTS_

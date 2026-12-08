@@ -1,7 +1,7 @@
 {
   "name": "tes_link_tiktok",
   "video": "input/tes_link_tiktok.mp4",
-  "created": "2026-12-08 11:52 WIB",
+  "created": "2026-12-08 13:06 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -22,7 +22,7 @@
   "tracked_ratio": 0.937,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 303,
+  "tangan_tertutup_diisi_frame": 4,
   "kaki_terlihat": {
     "L": 0.98,
     "R": 1.0,
@@ -44,14 +44,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.95,
+        "value": 0.832,
         "limit": "< 1.0",
         "ok": true,
-        "warn": true,
-        "dihaluskan_otomatis": 1
+        "warn": false,
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.307,
+        "value": 0.33,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -81,7 +81,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.4,
+        "value": 0.7,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -96,7 +96,7 @@
   "promo": {
     "file": "promo_tiktok.mp4",
     "cover": "promo_cover.jpg",
-    "created": "2026-12-08 12:08 WIB",
+    "created": "2026-12-08 13:31 WIB",
     "produk": 3,
     "audio": true,
     "judul": "ORNA Spin Dance",
