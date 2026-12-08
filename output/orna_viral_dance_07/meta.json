@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-09 01:38 WIB",
+  "created": "2026-12-09 03:18 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -45,8 +45,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 3.7,
-      "asli": 4.0600000000000005
+      "halus": 3.7800000000000002,
+      "asli": 4.2
     }
   },
   "validation": {
@@ -57,7 +57,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.749,
+        "value": 0.818,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -129,13 +129,13 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 14.0,
+        "value": 14.4,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
           "0-1": 80.0,
-          "1-2": 0.0,
+          "1-2": 3.0,
           "2-3": 0.0,
           "3-4": 10.0,
           "4-5": 13.0,
