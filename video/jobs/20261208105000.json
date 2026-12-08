@@ -1,0 +1,42 @@
+{
+  "id": "20261208105000",
+  "created": "2026-12-08T03:51:56Z",
+  "duration": 20,
+  "location": "garage",
+  "change": false,
+  "switchMode": 2,
+  "brand": true,
+  "products": true,
+  "brandPct": 60,
+  "productPct": 100,
+  "dancers": [
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 2,
+      "gender": "f",
+      "account": "random"
+    },
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 1,
+      "gender": "m",
+      "account": "random"
+    },
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 3,
+      "gender": "any",
+      "account": "headless_m"
+    }
+  ],
+  "status": "pending"
+}
