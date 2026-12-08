@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_03",
   "video": "input/orna_emote_viral_03.mp4",
-  "created": "2026-12-08 19:33 WIB",
+  "created": "2026-12-09 01:37 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -29,6 +29,13 @@
     "naik_turun_cm": 1.9
   },
   "turns_repaired": [],
+  "varian": {
+    "dipilih": "asli",
+    "skor": {
+      "halus": 3.7,
+      "asli": 2.9600000000000004
+    }
+  },
   "validation": {
     "checks": {
       "durasi_detik": {
@@ -37,14 +44,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.834,
+        "value": 0.849,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 6
+        "dihaluskan_otomatis": 5
       },
       "geser_badan_maks_stud": {
-        "value": 0.407,
+        "value": 0.369,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -56,7 +63,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.91,
+        "value": 1.27,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -101,6 +108,24 @@
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 14.8,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 0.0,
+          "1-2": 0.0,
+          "2-3": 0.0,
+          "3-4": 17.0,
+          "4-5": 40.0,
+          "5-6": 7.0,
+          "6-7": 30.0,
+          "7-8": 17.0,
+          "8-9": 20.0,
+          "9-10": 7.0
+        }
       }
     },
     "bake": {
