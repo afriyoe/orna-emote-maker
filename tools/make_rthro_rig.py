@@ -270,6 +270,11 @@ for part in PARTS:
     me = bpy.data.meshes.new(part)
     if USE_GEO:        # official Roblox mannequin part, already in rig space
         verts, faces = geo_rig[part]
+        if part.startswith(("Left", "Right")):    # the source meshes have a few stray vertices on the wrong side
+            sgn = -1 if part.startswith("Left") else 1
+            faces = [f for f in faces if all(verts[i][0] * sgn > -0.02 for i in f)]
+            used = sorted({i for f in faces for i in f}); remap = {o: n for n, o in enumerate(used)}
+            verts = [verts[i] for i in used]; faces = [[remap[i] for i in f] for f in faces]
         me.from_pydata([tuple(v) for v in verts], [], faces); me.update()
     else:
         bm = bmesh.new(); build(part, bm); bm.to_mesh(me); bm.free()

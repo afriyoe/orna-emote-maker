@@ -61,8 +61,34 @@ def hand_tips(arm) -> dict:
         objs = [o for o in arm.children if o.type == "MESH" and o.parent_type == "BONE" and o.parent_bone == bone]
         inv = (arm.matrix_world @ arm.pose.bones[bone].matrix).inverted()
         pts = [inv @ (o.matrix_world @ v.co) for o in objs for v in o.data.vertices]
-        tips[side] = max(pts, key=lambda p: p.length) if pts else Vector((0, arm.data.bones[bone].length, 0))
+        if pts:     # robust "farthest": 98th percentile distance (a stray vertex must not decide)
+            pts.sort(key=lambda p: p.length)
+            tips[side] = pts[int(0.98 * (len(pts) - 1))]
+        else:
+            tips[side] = Vector((0, arm.data.bones[bone].length, 0))
     return tips
+
+
+def foot_points(arm) -> dict:
+    """Heel and toe of each foot mesh at rest (armature space) and the rest heel->toe direction (flat).
+    Feet are posed from these, so the sole stays on the floor for any rig (blocky, Rthro, ...)."""
+    out = {}
+    inv = arm.matrix_world.inverted()
+    for side, s in (("Left", "L"), ("Right", "R")):
+        bone = f"{side}Foot"
+        objs = [o for o in arm.children if o.type == "MESH" and o.parent_type == "BONE" and o.parent_bone == bone]
+        pts = [inv @ (o.matrix_world @ v.co) for o in objs for v in o.data.vertices]
+        head = arm.data.bones[f"FK_Foot.{s}"].head_local
+        if not pts:
+            f0 = Vector((0, 1, 0)); out[s] = {"f0": f0, "pts": [head + f0 * 0.3, head - f0 * 0.1]}
+            continue
+        zmin = min(p.z for p in pts)
+        sole = [p for p in pts if p.z < zmin + 0.15] or pts
+        ys = [p.y - head.y for p in sole]
+        f0 = Vector((0, 1, 0)) if max(ys) >= -min(ys) else Vector((0, -1, 0))   # toes stick out further than the heel
+        toe = max(sole, key=lambda p: (p - head).dot(f0)); heel = min(sole, key=lambda p: (p - head).dot(f0))
+        out[s] = {"f0": f0, "pts": [toe.copy(), heel.copy()]}
+    return out
 
 
 def arm_frame_checks(arm, boxes, tips=None) -> dict:

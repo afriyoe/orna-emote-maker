@@ -62,8 +62,14 @@ def pick_initial(video: Path, model: Path, rule: str, scan_frames: int = 45):
                                       data=np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))))
             cands = []
             for lms in res.pose_landmarks:
+                if min(lms[k].visibility for k in (11, 12, 23, 24)) < 0.2:
+                    continue
+                if (lms[23].y + lms[24].y) / 2 < (lms[11].y + lms[12].y) / 2 + 0.02:
+                    continue                      # upside-down skeleton = detection error
                 x0, y0, x1, y1 = _bbox(lms)
                 hip = ((lms[23].x + lms[24].x) / 2, (lms[23].y + lms[24].y) / 2)
+                if any(abs(hip[0] - c[0]) < 0.06 and abs(hip[1] - c[1]) < 0.06 for c in cands):
+                    continue                      # the same person detected twice
                 cands.append((hip[0], hip[1], y1 - y0, (x1 - x0) * (y1 - y0)))
             if not cands:
                 continue
@@ -102,8 +108,17 @@ def count_people(video: Path, model: Path, samples: int = 16) -> int:
                 continue
             res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB,
                                       data=np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))))
-            big = [l for l in res.pose_landmarks if (_bbox(l)[3] - _bbox(l)[1]) > 0.25]  # ignore tiny background people
-            counts.append(len(big))
+            hips = []
+            for l in res.pose_landmarks:
+                if (_bbox(l)[3] - _bbox(l)[1]) <= 0.25:          # ignore tiny background people
+                    continue
+                hx, hy = (l[23].x + l[24].x) / 2, (l[23].y + l[24].y) / 2
+                if hy < (l[11].y + l[12].y) / 2 + 0.02:            # upside-down skeleton = error
+                    continue
+                if any(abs(hx - a) < 0.08 and abs(hy - b) < 0.08 for a, b in hips):
+                    continue                                       # same person twice
+                hips.append((hx, hy))
+            counts.append(len(hips))
     finally:
         det.close()
         cap.release()
@@ -153,12 +168,42 @@ def _app_dist(f, tmpl):
     return ds / ws if ws else 0.5
 
 
+MIRROR = list(range(33))
+for _a, _b in [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15, 16), (17, 18), (19, 20),
+               (21, 22), (23, 24), (25, 26), (27, 28), (29, 30), (31, 32)]:
+    MIRROR[_a], MIRROR[_b] = _b, _a
+
+
 def _detect_all(video: Path, model: Path):
-    """Every person in every frame (full frame, independent detections)."""
+    """Every person in every frame (full frame, independent detections). Skeletons with the hips above the
+    shoulders are MediaPipe mistakes (blurred face, hair over the body) and are dropped. Frames left empty
+    are tried again on a close crop around the last person seen, and mirrored: that often finds them."""
     cap = cv2.VideoCapture(str(video))
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
     det = _landmarker(model, vision.RunningMode.IMAGE, 5)
     frames = []
+    last_box = None
+
+    def parse(res, hsv, box=None, flip=False):
+        out = []
+        X0, Y0, cw, ch = box if box else (0, 0, W, H)
+        for pl, wl in zip(res.pose_landmarks, res.pose_world_landmarks):
+            I = np.array([[q.x, q.y, q.z, q.visibility] for q in pl])
+            Wd = np.array([[q.x, q.y, q.z] for q in wl])
+            if flip:
+                I[:, 0] = 1.0 - I[:, 0]; Wd[:, 0] = -Wd[:, 0]
+                I = I[MIRROR]; Wd = Wd[MIRROR]
+            I[:, 0] = (X0 + I[:, 0] * cw) / W; I[:, 1] = (Y0 + I[:, 1] * ch) / H; I[:, 2] *= cw / W
+            if I[[11, 12, 23, 24], 3].min() < 0.2:
+                continue
+            sh = (I[11, :2] + I[12, :2]) / 2; hp = (I[23, :2] + I[24, :2]) / 2
+            if hp[1] < sh[1] + 0.02:            # upside-down skeleton = detection error
+                continue
+            torso = max(np.linalg.norm((sh - hp) * [W / H, 1]), 0.03)
+            out.append({"img": I, "world": Wd, "hip": hp, "sh": sh, "torso": torso,
+                        "app": _appearance(hsv, I[:, :2], I[:, 3], W, H)})
+        return out
+
     try:
         while True:
             ok, img = cap.read()
@@ -166,17 +211,25 @@ def _detect_all(video: Path, model: Path):
                 break
             rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-            res = det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb))
-            cands = []
-            for pl, wl in zip(res.pose_landmarks, res.pose_world_landmarks):
-                I = np.array([[q.x, q.y, q.z, q.visibility] for q in pl])
-                if I[[11, 12, 23, 24], 3].min() < 0.2:
-                    continue
-                Wd = np.array([[q.x, q.y, q.z] for q in wl])
-                sh = (I[11, :2] + I[12, :2]) / 2; hp = (I[23, :2] + I[24, :2]) / 2
-                torso = max(np.linalg.norm((sh - hp) * [W / H, 1]), 0.03)
-                cands.append({"img": I, "world": Wd, "hip": hp, "sh": sh, "torso": torso,
-                              "app": _appearance(hsv, I[:, :2], I[:, 3], W, H)})
+            cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)), hsv)
+            if not cands and last_box is not None:
+                X0, Y0, X1, Y1 = last_box
+                crop = rgb[Y0:Y1, X0:X1]
+                for flip in (False, True):
+                    c = np.ascontiguousarray(crop[:, ::-1] if flip else crop)
+                    cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv,
+                                  (X0, Y0, X1 - X0, Y1 - Y0), flip)
+                    if cands:
+                        break
+            if not cands:
+                c = np.ascontiguousarray(rgb[:, ::-1])
+                cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv, None, True)
+            if cands:
+                I = max(cands, key=lambda q: q["torso"])["img"]
+                x0, y0 = I[:, 0].min(), I[:, 1].min(); x1, y1 = I[:, 0].max(), I[:, 1].max()
+                cx, cy = (x0 + x1) / 2 * W, (y0 + y1) / 2 * H
+                s = max((x1 - x0) * W, (y1 - y0) * H) * 0.7
+                last_box = (int(max(0, cx - s)), int(max(0, cy - s)), int(min(W, cx + s)), int(min(H, cy + s)))
             frames.append(cands)
     finally:
         det.close(); cap.release()
@@ -210,14 +263,23 @@ def _select_track(frames, W, H, start_hip, n_iter: int = 3, max_gap: int = 24):
     choice = [None] * n
     for _ in range(n_iter):
         # good colour match is a reward (negative), clearly different clothes a penalty
-        un = [[(float(np.clip(6.0 * (_app_dist(c["app"], tmpl) - 0.45), -2, 3)) if tmpl else -1.0) for c in C] for C in frames]
+        # Absolute colour penalty stays below the cost of skipping a frame (a dancer turning her back, hair
+        # over the shirt, still beats "nobody"); the big penalty only applies when someone else in the same
+        # frame matches the clothes better (that's when people get swapped).
+        un = []
+        for C in frames:
+            if not tmpl:
+                un.append([-1.0] * len(C)); continue
+            ds = [_app_dist(c["app"], tmpl) for c in C]
+            dmin = min(ds) if ds else 0.0
+            un.append([float(np.clip(6.0 * (d - 0.45), -2, 0.6) + np.clip(5.0 * (d - dmin - 0.05), 0, 3)) for d in ds])
         cost = [[np.inf] * len(C) for C in frames]; back = [[None] * len(C) for C in frames]
         for t in range(n):
             for j, c in enumerate(frames[t]):
                 best, arg = np.inf, None
                 if t < 45:                     # start: must be the chosen person
                     d0 = np.linalg.norm((c["hip"] - start_hip) * aspect)
-                    if d0 < 0.12:
+                    if d0 < 0.12 + 0.5 * c["torso"]:
                         best = t * GAP + d0 * 20
                 for k in range(1, min(max_gap, t) + 1):
                     for i, p in enumerate(frames[t - k]):

@@ -126,6 +126,9 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     hip_px = (px[:, 23] + px[:, 24]) / 2
     # vertical bounce of the hips in the video (metres, up = +), standing = high percentile
     hz = smooth(-(hip_px[:, 1] - np.median(hip_px[:, 1])) * mpp, 2)
+    # walking towards / away from the camera also moves the hips up/down in the picture: keep only the
+    # quick up-down of the dance (bounce), not the slow drift (~1.2 s high-pass)
+    hz = hz - smooth(hz, 18)
     drop = np.clip(np.percentile(hz, 90) - hz, 0, None)
     # sideways travel of the hips (same direction/scale as the rig's root motion)
     hx = smooth(-(hip_px[:, 0] - np.median(hip_px[:, 0])) * mpp * sway, 2)
@@ -133,9 +136,11 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     hw = np.linalg.norm(hipv, axis=1, keepdims=True) + 1e-9
     side_ax = hipv / hw
     f = np.cross(up, hipv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
+    confs = []
     for side, (hp, kn, an, he, to) in LEGS.items():
         conf = np.minimum(seen(kn), np.maximum(seen(an), 0.3 * seen(kn)))   # feet out of frame = guessed legs
         conf = smooth(conf, 15)
+        confs.append(conf)
         info[side] = round(float(conf.mean()), 2)
         if conf.min() > 0.95:
             continue
@@ -169,7 +174,9 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     info["naik_turun_cm"] = round(float(drop.std() * 100), 1)
     # Roblox legs are short for the body: exaggerate the bounce a little so it reads like the video
     legs_len = float(np.median(L3(23, 25) + L3(25, 27)))
-    bounce_legs(W, np.minimum(drop * 2.0, 0.3 * legs_len))
+    # (only where the legs are guessed: visible legs already bend like the dancer's)
+    hidden = 1.0 - np.minimum(*confs) if confs else np.ones(n)
+    bounce_legs(W, np.minimum(drop * (1.0 + 0.8 * hidden), 0.22 * legs_len))
     return info
 
 
@@ -416,7 +423,8 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     rootx = rootx - rootx[c0]
     if st.loop:
         loop_blend(rootx, c0, c1, 0.0)
-    rootx = np.clip(rootx * st.geser_badan, -2.0, 2.0)
+    # Roblox: the root must stay near its start -> soft limit (keeps the shape of the sway, max ~0.45 stud)
+    rootx = 0.45 * np.tanh(rootx * st.geser_badan / 0.45)
 
     U2, g2 = unwrap_yaw(W)
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])

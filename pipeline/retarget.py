@@ -57,7 +57,21 @@ class Retargeter:
         # fingertip offset from the wrist at rest (armature space), to keep the whole hand out of the body
         tips = hand_tips(arm)
         self.tip_rest = {s_[0]: (B[f"{s_}Hand"].matrix_local @ tips[s_]) - B[f"{s_}Hand"].head_local for s_ in ("Left", "Right")}
-        self.rest_foot_z = min(B["FK_Foot.L"].tail_local.z, B["FK_Foot.R"].tail_local.z)
+        from quality import foot_points
+        self.feet = foot_points(arm)
+        self.rest_foot_z = min(p.z for s_ in ("L", "R") for p in self.feet[s_]["pts"])
+        self.prev_foot: dict[str, Vector] = {}
+        self.prev_hand: dict[str, Quaternion] = {}
+        self.prev_fore: dict[str, Vector] = {}
+        self.plant: dict[str, dict] = {}
+        self.pitch0: dict[str, float] = {}
+        self.rest_leg_h = B["FK_UpperLeg.L"].head_local.z - B["FK_Foot.L"].head_local.z
+        def _f3(v, sd):
+            v = v.normalized(); x = sd - v * sd.dot(v)
+            x = x.normalized() if x.length > 1e-6 else Vector((1, 0, 0))
+            return Matrix((x, v, x.cross(v))).transposed()
+        self._f3 = _f3
+        self.Fl2 = {s_: _f3(self.armgeo[s_]["o2"], Vector((1, 0, 0))).transposed() for s_ in ("L", "R")}
 
     def set_abs(self, name, R, loc=None):
         b = self.pb[name]
@@ -320,6 +334,178 @@ class Retargeter:
             self.prev_hinge[key] = saved
         return x
 
+    def plant_feet(self, legs, pelvis_x):
+        """Feet that stand on the floor stay where they are (no skating); a foot steps to its new place
+        only when it lifts or drifts too far. Ankles keep a minimum gap so legs never pass through each other.
+        Returns the final shin direction per side (for the foot)."""
+        X = Vector((1, 0, 0))
+        pb = self.pb
+        ank = {s: pb[f"FK_Foot.{s}"].head.copy() for s in ("L", "R")}
+        hip = {s: pb[f"FK_UpperLeg.{s}"].head.copy() for s in ("L", "R")}
+        lens = {s: (self.leggeo[s]["o1"].length, self.leggeo[s]["o2"].length) for s in ("L", "R")}
+        leg = sum(lens["L"]) 
+        zmin = min(ank["L"].z, ank["R"].z)
+        tgt = {}
+        STEP_KEYS = 3                                   # a step takes ~0.2 s
+        for s in ("L", "R"):
+            a = ank[s]; prev = self.plant.get(s) or {}
+            contact = (a.z - zmin) < 0.06 * leg
+            st = {"pin": None, "off": Vector(), "step": None}
+            if contact:
+                pin = prev.get("pin")
+                if pin is None:                          # touching down (ease in from where the foot was)
+                    pin = a + prev.get("off", Vector()) * 0.5
+                step = prev.get("step")
+                if step is None and (Vector((a.x - pin.x, a.y - pin.y, 0))).length > 0.2 * leg:
+                    step = {"from": pin.copy(), "k": 0}  # body moved away: take a quick step
+                if step is not None:
+                    step["k"] += 1
+                    u = min(step["k"] / STEP_KEYS, 1.0); u = u * u * (3 - 2 * u)
+                    f0 = step["from"]
+                    t = Vector((f0.x + (a.x - f0.x) * u, f0.y + (a.y - f0.y) * u, a.z + math.sin(math.pi * u) * 0.05 * leg))
+                    if step["k"] >= STEP_KEYS:
+                        pin, step = a.copy(), None
+                    else:
+                        pin = t.copy()
+                else:
+                    t = Vector((pin.x, pin.y, a.z))
+                st.update(pin=pin, step=step)
+            else:
+                t = a + prev.get("off", Vector()) * 0.5      # ease out of the pinned spot (no pop)
+            st["off"] = t - a
+            self.plant[s] = st
+            tgt[s] = t
+        # Roblox: the body may not travel far from its start, a deep crouch counts too -> soft-limit how far
+        # the hips sink below standing (legs straighten a little, the bend still reads)
+        H0 = max(hip["L"].z, hip["R"].z)
+        tmin = min(tgt["L"].z, tgt["R"].z)
+        drop = self.rest_leg_h - (H0 - tmin)
+        cap = 0.13 * leg
+        if drop > 0.3 * cap:
+            soft = 0.3 * cap + 0.7 * cap * math.tanh((drop - 0.3 * cap) / (0.7 * cap))
+            for s in tgt:
+                tgt[s] = tgt[s] - Vector((0, 0, drop - soft))
+        # keep the ankles apart (legs crossing through each other look broken)
+        hipw = (hip["R"] - hip["L"]).length
+        dvec = tgt["R"] - tgt["L"]; dvec.z = 0
+        dmin = 0.55 * hipw
+        if dvec.length < dmin:
+            dirv = dvec.normalized() if dvec.length > 1e-4 else Vector((pelvis_x.x, pelvis_x.y, 0)).normalized()
+            push = (dmin - dvec.length) / 2
+            tgt["R"] += dirv * push; tgt["L"] -= dirv * push
+        out = {}
+        for s in ("L", "R"):
+            t, a, H = tgt[s], ank[s], hip[s]
+            lo_now = (a - pb[f"FK_LowerLeg.{s}"].head)
+            if (t - a).length < 1e-4:
+                out[s] = lo_now
+                continue
+            l1, l2 = lens[s]
+            K0 = pb[f"FK_LowerLeg.{s}"].head.copy()
+            d = t - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
+            dn = d.normalized()
+            pole = (K0 - H) - dn * (K0 - H).dot(dn)
+            if pole.length < 1e-6:
+                pole = Vector((pelvis_x.y * -1, pelvis_x.x, 0)) * -1
+            pole.normalize()
+            ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
+            sa = max(0.0, 1 - ca * ca) ** 0.5
+            K = H + dn * (l1 * ca) + pole * (l1 * sa)
+            T = H + dn * dist
+            up, lo = K - H, T - K
+            n = up.cross(lo)
+            n_old = legs[s][0]
+            if n.length < 1e-6:
+                n = n_old
+            elif n.dot(n_old) < 0:
+                n = -n
+            self.aim_vec(f"FK_UpperLeg.{s}", self.leggeo[s]["o1"], -X, up, n)
+            self.aim_vec(f"FK_LowerLeg.{s}", self.leggeo[s]["o2"], -X, lo, n)
+            out[s] = lo
+        return out
+
+    def foot_world(self, s):
+        b = self.pb[f"FK_Foot.{s}"]
+        M = b.matrix @ b.bone.matrix_local.inverted()
+        return [M @ p for p in self.feet[s]["pts"]]
+
+    def place_foot(self, s, d: Vector, shin: Vector, Rp):
+        """Sole flat on the floor, turned like the dancer's foot (heel->toe), never twisted far from the hips.
+        The heel lifts (toes down) when the video shows it, or when the shin leans too far over the toes."""
+        f0 = self.feet[s]["f0"]; Z = Vector((0, 0, 1))
+        pf = Rp.to_3x3() @ f0; pf.z = 0
+        pf = pf.normalized() if pf.length > 1e-6 else f0.copy()
+        h = Vector((d.x, d.y, 0))
+        if d.length < 1e-6 or h.length < 0.3 * d.length:
+            h = pf.copy()
+        h.normalize()
+        a = math.atan2(pf.cross(h).z, pf.dot(h))
+        lim = math.radians(35)
+        a = max(-lim, min(lim, a))
+        h = Matrix.Rotation(a, 3, "Z") @ pf
+        pitch = math.atan2(-d.z, max(Vector((d.x, d.y, 0)).length, 1e-6)) if d.length > 1e-6 else 0.0
+        # relative to how this dancer normally stands (camera angle tilts the heel->toe line): only a real
+        # heel lift / pointed toe tilts the foot
+        pitch -= self.pitch0.get(s, 0.0)
+        pitch = max(math.radians(-8), min(math.radians(50), pitch * 0.8))
+        up_shin = -shin.normalized() if shin.length > 1e-6 else Z
+        for _ in range(12):                       # ankle can't bend much past 25 deg: lift the heel instead
+            fd = h * math.cos(pitch) - Z * math.sin(pitch)
+            if math.degrees(up_shin.angle(fd)) >= 65 or pitch > math.radians(60):
+                break
+            pitch += math.radians(5)
+        fd = (h * math.cos(pitch) - Z * math.sin(pitch)).normalized()
+        if s in self.prev_foot:
+            fd = self.prev_foot[s].lerp(fd, 0.6).normalized()
+        self.prev_foot[s] = fd.copy()
+        up = Z - fd * Z.dot(fd)
+        self.aim_vec(f"FK_Foot.{s}", f0, Z, fd, up)
+
+    def wrist(self, side, P, D, lo_a, y2, x2, ids):
+        """Hand direction: the dancer's wrist bend (wrist -> knuckles, max 40 deg) plus a little drag
+        against fast forearm swings (follow-through), smoothed so finger-landmark noise doesn't shake it."""
+        wr, ix = ids
+        hd = D((P[ix] + P[ix - 2]) / 2 - P[wr])   # middle of index and pinky knuckles
+        q = Quaternion()
+        if hd.length > 1e-6 and lo_a.length > 1e-6:
+            qm = lo_a.normalized().rotation_difference(hd.normalized())
+            w = max(0.0, min(1.0, hd.length / (0.25 * lo_a.length)))      # foreshortened hand -> trust less
+            ang = min(qm.angle, math.radians(40)) * 0.75 * w
+            if qm.angle > 1e-6:
+                q = Quaternion(qm.axis, ang)
+        prev = self.prev_fore.get(side)
+        if prev is not None and y2.angle(prev) > 1e-4:
+            qd = y2.rotation_difference(prev)
+            q = Quaternion(qd.axis, min(qd.angle * 0.35, math.radians(15))) @ q
+        if side in self.prev_hand:
+            q = self.prev_hand[side].slerp(q, 0.5)
+        self.prev_fore[side] = y2.copy()
+        # never bend the hand into the body: less bend until the whole hand (exact mesh tip) stays outside
+        Wp = self.pb[f"FK_Hand.{side}"].head.copy()
+        tip_rest = self.tip_rest[side]
+        def hits(qq):
+            tip = (self._f3(qq @ y2, qq @ x2) @ self.Fl2[side]) @ tip_rest
+            return self._hit_body(Wp + tip, 0.02) or self._hit_body(Wp + tip * 0.5, 0.02)
+        if hits(q):
+            base_hit = hits(Quaternion())
+            for k in (0.6, 0.3, 0.0):
+                qq = Quaternion().slerp(q, k)
+                if not hits(qq):
+                    q = qq; break
+            else:
+                if not base_hit:
+                    q = Quaternion()
+                else:   # straight hand is inside too: bend it away from the body instead
+                    best = None
+                    for ax in (x2, -x2, x2.cross(y2), -x2.cross(y2)):
+                        qq = Quaternion(ax.normalized(), math.radians(35))
+                        if not hits(qq):
+                            best = qq; break
+                    q = best if best is not None else Quaternion()
+        hy, hx = q @ y2, q @ x2
+        self.prev_hand[side] = q.copy()
+        return hy, hx
+
     def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
         signs = signs or {}
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
@@ -327,6 +513,15 @@ class Retargeter:
         spine = (Ls + Rs) / 2 - (Lh + Rh) / 2
         Rp = frame(Rh - Lh, spine.normalized() * 0.3 + UP * 0.7)
         Rc = frame(Rs - Ls, D(spine))
+        # a waist can't twist half a turn: during spins (or hips hidden at the bottom of the video) the
+        # pelvis turns with the chest, keeping at most 50 deg of twist between them
+        cx_, px_ = Rc.col[0].to_3d(), Rp.col[0].to_3d()
+        cx_.z = 0; px_.z = 0
+        if cx_.length > 1e-6 and px_.length > 1e-6:
+            a = math.atan2(px_.cross(cx_).z, px_.dot(cx_))
+            lim = math.radians(50)
+            if abs(a) > lim:
+                Rp = Matrix.Rotation(a - math.copysign(lim, a), 3, "Z") @ Rp.to_3x3()
         hx = P[8] - P[7]
         hz = hx.cross(P[0] - (P[7] + P[8]) / 2).normalized()
         Rhd = frame(hx, hz * 0.5 + Rc.col[2] * 0.5)
@@ -340,6 +535,7 @@ class Retargeter:
         self.set_abs("HEAD", Rhd)
         X = Vector((1, 0, 0))
         chest_x, pelvis_x = Rc.col[0].to_3d(), Rp.col[0].to_3d()
+        legs = {}
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
             up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
@@ -347,20 +543,18 @@ class Retargeter:
             g = self.armgeo[side]
             self.aim_vec(f"FK_UpperArm.{side}", g["o1"], X, y1, x1)
             self.aim_vec(f"FK_LowerArm.{side}", g["o2"], X, y2, x2)
-            # hands: keep the wrist straight (finger landmarks are too noisy)
-            self.aim_vec(f"FK_Hand.{side}", g["o2"], X, y2, x2)
+            # hands: the wrist bends with the dancer's hand (limited, smoothed) and trails fast arm swings
+            hy, hx = self.wrist(side, P, D, lo_a, y2, x2, (wr, ix))
+            self.aim_vec(f"FK_Hand.{side}", g["o2"], X, hy, hx)
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
             n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
             lg = self.leggeo[side]
             self.aim_vec(f"FK_UpperLeg.{side}", lg["o1"], -X, up_l, n_leg)
             self.aim_vec(f"FK_LowerLeg.{side}", lg["o2"], -X, lo_l, n_leg)
-            fwd = P[to] - P[he]
-            fwd = Vector((fwd.x, fwd.y, 0)) if Vector((fwd.x, fwd.y, 0)).length > 1e-6 else Rp.col[1].to_3d()
-            n_foot = lo_l.normalized().cross(fwd.normalized())       # = +X at rest
-            if n_foot.length < 1e-6:
-                n_foot = -n_leg
-            self.aim(f"FK_Foot.{side}", lo_l, n_foot, X)
-        low = min(self.pb["FK_Foot.L"].tail.z, self.pb["FK_Foot.R"].tail.z)
+            legs[side] = (n_leg, D(P[to] - P[he]))
+        for side, lo_l in self.plant_feet(legs, pelvis_x).items():
+            self.place_foot(side, legs[side][1], lo_l, Rp)
+        low = min(p.z for s_ in ("L", "R") for p in self.foot_world(s_))
         self.set_abs("TORSO", Rp, base + Vector((0, 0, self.rest_foot_z - low)))
         for b in FK:
             self.prev_basis[b] = self.pb[b].matrix_basis.copy()
@@ -448,6 +642,11 @@ def _solve(arm, W, rootx, depthf, keys, loop: bool):
     rt = Retargeter(arm)
     poses = []
     plans = plan_hinge_signs(W, depthf, keys)
+    for side, (he, to) in (("L", (29, 31)), ("R", (30, 32))):
+        d = W[keys][:, to] - W[keys][:, he]
+        dep = np.asarray(depthf)[keys]
+        pitch = np.arctan2(-d[:, 2], np.hypot(d[:, 0], d[:, 1] * dep) + 1e-6)
+        rt.pitch0[side] = float(np.percentile(pitch, 40))
     for k, i in enumerate(keys):
         rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
         poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
@@ -507,6 +706,7 @@ def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 6
     for _ in range(passes):
         _write_keys(arm, sc, cur, keys, n)
         fixes = {}
+        wrist_fix = {}
         for f in range(sc.frame_start, sc.frame_end + 1):
             sc.frame_set(f)
             for side, sfx in (("Left", "L"), ("Right", "R")):
@@ -514,19 +714,30 @@ def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 6
                 E, W = mw @ la.head, mw @ hd.head
                 tip = mw @ (hd.matrix @ tips[side])
                 pts = [E, E.lerp(W, 0.5), W, W.lerp(tip, 0.5), tip]
-                moves = [(p, push_world(p)) for p in pts]
-                moves = [(p, m) for p, m in moves if m is not None]
+                moves = [(i, p, push_world(p)) for i, p in enumerate(pts)]
+                moves = [(i, p, m) for i, p, m in moves if m is not None]
                 if not moves:
                     continue
-                p, mv = max(moves, key=lambda pm: pm[1].length)
+                k = int(np.argmin(np.abs(karr - (f - 1))))
+                if all(i >= 3 for i, _, _ in moves) and cur[k][f"FK_Hand.{sfx}"].to_quaternion().angle > 0.08:
+                    # only the (bent) hand is inside: straighten the wrist first
+                    wrist_fix[(k, sfx)] = True
+                    continue
+                _, p, mv = max(moves, key=lambda pm: pm[2].length)
                 S = mw @ pb[f"FK_UpperArm.{sfx}"].head
                 R = (p - S).rotation_difference(p + mv - S)      # turn the whole arm at the shoulder
-                k = int(np.argmin(np.abs(karr - (f - 1))))
                 if k not in fixes or R.angle > fixes[k][1].angle:
                     fixes[k] = (sfx, R, f)
-        if not fixes:
+        if not fixes and not wrist_fix:
             break
         trial = [dict(p) for p in cur]
+        for (k, sfx) in wrist_fix:
+            for kk, w in ((k, 0.7), (k - 1, 0.35), (k + 1, 0.35)):
+                if 0 <= kk < len(trial):
+                    nm = f"FK_Hand.{sfx}"
+                    q = trial[kk][nm].to_quaternion()
+                    m = q.slerp(Quaternion(), w).to_matrix().to_4x4(); m.translation = trial[kk][nm].translation
+                    trial[kk][nm] = m
         for k, (sfx, R, f) in fixes.items():
             sc.frame_set(keys[k] + 1)
             b = pb[f"FK_UpperArm.{sfx}"]
@@ -737,6 +948,19 @@ def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
                                     "ok": True, "warn": bool(q["miring"] > 10)}
     checks["tembus_badan_persen"] = {"value": q["tembus"], "limit": "kecil (lengan masuk ke badan)",
                                      "ok": True, "warn": bool(q["tembus"] > 5)}
+    # feet skating on the floor (stud/s while the foot is down)
+    slides = []
+    for nm in ("LeftFoot", "RightFoot"):
+        if nm in names:
+            a = heads[:, names.index(nm)]
+            low = a[:, 2] < heads[:, [names.index(x) for x in ("LeftFoot", "RightFoot") if x in names], 2].min() + 0.1
+            v = np.linalg.norm(np.diff(a[:, :2], axis=0), axis=1) * FPS
+            m = low[1:] & low[:-1]
+            slides.append(float(v[m].mean()) if m.any() else 0.0)
+    if slides:
+        sl = max(slides)
+        checks["kaki_meluncur_stud_per_detik"] = {"value": round(sl, 2), "limit": "kecil (telapak menapak diam)",
+                                                  "ok": True, "warn": bool(sl > 1.5)}
     return checks, pos, names
 
 
