@@ -1,6 +1,6 @@
 {
   "id": "20261208103600",
-  "status": "pending",
+  "status": "running",
   "created": "2026-12-08T03:35:15Z",
   "duration": 20,
   "location": "garage",
@@ -38,5 +38,7 @@
       "gender": "any",
       "account": "headless_m"
     }
-  ]
+  ],
+  "started": "2026-12-08T03:36:05Z",
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47980036104"
 }
