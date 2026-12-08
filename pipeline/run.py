@@ -78,7 +78,8 @@ def write_report(outdir: Path, meta: dict) -> None:
              "kaki_meluncur_stud_per_detik": "Kaki meluncur (stud/detik)",
              "tembus_badan_persen": "Tembus badan (% frame, badan blocky + manusia tinggi)",
              "terpelintir_persen": "Lengan/kaki terpelintir (% frame)", "siku_lutut_salah_persen": "Siku/lutut salah arah (% frame)",
-             "gerak_patah_persen": "Gerak patah/kedutan (% frame)", "frame_bermasalah_persen": "Total frame bermasalah (%)"}
+             "gerak_patah_persen": "Gerak patah/kedutan (% frame)", "frame_bermasalah_persen": "Total frame bermasalah (%)",
+             "tembus_mesh_persen": "Tembus (mesh asli patung, % frame)"}
     for k, c in checks.items():
         res = "❌" if not c["ok"] else ("⚠️" if c.get("warn") else "✅")
         lines.append(f"| {label.get(k, k)} | {c['value']} | {c['limit']} | {res} |")

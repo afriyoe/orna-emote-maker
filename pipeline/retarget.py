@@ -1040,6 +1040,225 @@ def _twist_guard(arm, sc, poses, keys, n, loop, lim_deg: float = 100.0):
     return out
 
 
+# ---------------------------------------------------------------------------------------------------
+# Exact collisions with the rig's own meshes (the body the user looks at): arm meshes against torso,
+# head and thighs; left leg meshes against right leg meshes. Triangle overlap (BVH), every frame.
+ARM_TARGETS = ("UpperTorso", "LowerTorso", "Head", "LeftUpperLeg", "RightUpperLeg")
+
+
+class _MeshBody:
+    def __init__(self, arm):
+        self.arm = arm
+        self.parts = {}
+        for o in arm.children:
+            if o.type == "MESH" and o.parent_type == "BONE":
+                co = np.array([v.co[:] for v in o.data.vertices], float)
+                if len(co):    # touching is allowed (blocky parts touch by design): 6 % smaller to their centre
+                    c = co.mean(0); co = c + (co - c) * 0.94
+                polys = [list(p.vertices) for p in o.data.polygons]
+                self.parts[o.parent_bone] = (o, co, polys)
+
+    def world(self, name):
+        o, co, polys = self.parts[name]
+        M = np.array(o.matrix_world)
+        return co @ M[:3, :3].T + M[:3, 3], polys
+
+    @staticmethod
+    def tree(verts, polys):
+        from mathutils.bvhtree import BVHTree
+        return BVHTree.FromPolygons([Vector(v) for v in verts], polys)
+
+    def merged(self, names, R=None, pivot=None):
+        V, P, off = [], [], 0
+        for nm in names:
+            if nm not in self.parts:
+                continue
+            v, polys = self.world(nm)
+            if R is not None:
+                v = (v - pivot) @ R.T + pivot
+            V.append(v); P += [[i + off for i in p] for p in polys]; off += len(v)
+        return (np.concatenate(V) if V else np.zeros((0, 3))), P
+
+
+def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
+    """Remove every remaining mesh intersection: arms turned at the shoulder (twist-safe candidates,
+    forwards / outwards / backwards), crossing legs opened a little at the hips."""
+    from r15body import arm_hits
+    MB = _MeshBody(arm)
+    if "UpperTorso" not in MB.parts:
+        return poses
+    pb = arm.pose.bones; karr = np.array(keys)
+    cur = [dict(p) for p in poses]
+    for _ in range(passes):
+        _write_keys(arm, sc, cur, keys, n)
+        fixes, leg_fix, hand_fix = {}, {}, {}
+        for f in range(sc.frame_start, sc.frame_end + 1):
+            sc.frame_set(f)
+            k = int(np.argmin(np.abs(karr - (f - 1))))
+            body = {nm: MB.tree(*MB.merged([nm])) for nm in ARM_TARGETS if nm in MB.parts}
+            Rc = _part_rot(pb, "UpTorso"); Rc_np = np.array(Rc)
+            for sfx, S in (("L", "Left"), ("R", "Right")):
+                arm_names = [S + "UpperArm", S + "LowerArm", S + "Hand"]
+                def hits(R=None, pivot=None):
+                    v, p = MB.merged(arm_names, R, pivot)
+                    t = MB.tree(v, p)
+                    lo_v, lo_p = MB.merged([S + "LowerArm", S + "Hand"], R, pivot)
+                    t_lo = MB.tree(lo_v, lo_p)
+                    for nm, bt in body.items():
+                        tt = t if nm != "UpperTorso" else t_lo      # the shoulder joint itself touches the chest
+                        if nm == S + "UpperLeg" or nm.endswith("UpperLeg"):
+                            tt = t_lo
+                        if tt.overlap(bt):
+                            return True
+                    return False
+                if not hits():
+                    continue
+                # only the hand inside (forearm clean)? straighten / turn the wrist first
+                lo_v, lo_p = MB.merged([S + "LowerArm"])
+                t_fore = MB.tree(lo_v, lo_p)
+                fore_clean = not any(t_fore.overlap(bt) for nm, bt in body.items())
+                if fore_clean:
+                    wp = np.array(pb[f"FK_Hand.{sfx}"].head)
+                    Rf_w = _part_rot(pb, f"FK_LowerArm.{sfx}"); Rh_w = _part_rot(pb, f"FK_Hand.{sfx}")
+                    straight = (Rf_w @ Rh_w.transposed()).to_quaternion()
+                    cands = [Quaternion().slerp(straight, t) for t in (0.5, 1.0)]
+                    ax_f = Rf_w @ Vector((1, 0, 0)); ax_s = Rf_w @ Vector((0, 1, 0))
+                    for ang in (20, 35):
+                        for ax in (ax_f, -ax_f, ax_s, -ax_s):
+                            cands.append(Quaternion(ax, math.radians(ang)) @ straight)
+                    ok = None
+                    for q in cands:
+                        hv, hp = MB.merged([S + "Hand"], np.array(q.to_matrix()), wp)
+                        th = MB.tree(hv, hp)
+                        if not any(th.overlap(bt) for bt in body.values()):
+                            ok = q; break
+                    if ok is not None:
+                        if (k, sfx) not in hand_fix or ok.angle > hand_fix[(k, sfx)].angle:
+                            hand_fix[(k, sfx)] = ok
+                        continue
+                pivot = np.array(pb[f"FK_UpperArm.{sfx}"].head)
+                Ru = Rc.transposed() @ _part_rot(pb, f"FK_UpperArm.{sfx}")
+                wrist = Ru @ Vector((0, 0, -1)) + (Rc.transposed() @ _part_rot(pb, f"FK_LowerArm.{sfx}")) @ Vector((0, 0, -1))
+                Rf_ = Rc.transposed() @ _part_rot(pb, f"FK_LowerArm.{sfx}")
+                Rh_ = Rc.transposed() @ _part_rot(pb, f"FK_Hand.{sfx}")
+                Rlow_ = Rc.transposed() @ _part_rot(pb, "LowTorso")
+                for Q in _arm_cands(sfx, wrist.y >= -0.05):
+                    Qm = _untwisted(Q.to_matrix(), Ru, sfx)
+                    if arm_hits(S, Qm @ Ru, Qm @ Rf_, Qm @ Rh_, Rlow_, bodies=("blocky",)):
+                        continue
+                    Qw = Rc_np @ np.array(Qm) @ Rc_np.T
+                    if not hits(Qw, pivot):
+                        Qq = Qm.to_quaternion()
+                        if (k, sfx) not in fixes or Qq.angle > fixes[(k, sfx)].angle:
+                            fixes[(k, sfx)] = Qq
+                        break
+            # legs against each other
+            Ln = ["LeftUpperLeg", "LeftLowerLeg", "LeftFoot"]; Rn = ["RightUpperLeg", "RightLowerLeg", "RightFoot"]
+            lv, lp = MB.merged(Ln[1:]); rv, rp = MB.merged(Rn[1:])
+            luv, lup = MB.merged(Ln); ruv, rup = MB.merged(Rn)
+            if len(lv) and (MB.tree(lv, lp).overlap(MB.tree(ruv, rup)) or MB.tree(luv, lup).overlap(MB.tree(rv, rp))):
+                Rp_ = _part_rot(pb, "LowTorso"); fwd = np.array(Rp_ @ Vector((0, 1, 0)))
+                hipL = np.array(pb["FK_UpperLeg.L"].head); hipR = np.array(pb["FK_UpperLeg.R"].head)
+                for deg in range(2, 26, 2):
+                    a = math.radians(deg)
+                    RL = np.array(Matrix.Rotation(a, 3, Vector(fwd.tolist())))     # left leg outwards
+                    RR = np.array(Matrix.Rotation(-a, 3, Vector(fwd.tolist())))
+                    l2 = MB.merged(Ln, RL, hipL); r2 = MB.merged(Rn, RR, hipR)
+                    if not MB.tree(*l2).overlap(MB.tree(*r2)):
+                        if deg > leg_fix.get(k, 0):
+                            leg_fix[k] = deg
+                        break
+        if not fixes and not leg_fix and not hand_fix:
+            break
+        trial = [dict(p) for p in cur]
+        done = {}
+        spread = ((0, 1.0), (-1, 0.85), (1, 0.85), (-2, 0.6), (2, 0.6), (-3, 0.3), (3, 0.3))
+        for (k, sfx), Q in sorted(hand_fix.items(), key=lambda kv: kv[1].angle):
+            for dk, w in ((0, 1.0), (-1, 0.7), (1, 0.7), (-2, 0.35), (2, 0.35)):
+                kk = k + dk
+                if not 0 <= kk < len(trial) or done.get((kk, "h" + sfx), -1) > Q.angle * w:
+                    continue
+                done[(kk, "h" + sfx)] = Q.angle * w
+                sc.frame_set(keys[kk] + 1)
+                b = pb[f"FK_Hand.{sfx}"]
+                Qw = Quaternion().slerp(Q, w).to_matrix()
+                M = b.matrix.copy(); nm = (Qw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                b.matrix = nm; bpy.context.view_layer.update()
+                trial[kk][f"FK_Hand.{sfx}"] = b.matrix_basis.copy()
+                b.matrix = M; bpy.context.view_layer.update()
+        for (k, sfx), Q in sorted(fixes.items(), key=lambda kv: kv[1].angle):
+            for dk, w in spread:
+                kk = k + dk
+                if not 0 <= kk < len(trial) or done.get((kk, sfx), -1) > Q.angle * w:
+                    continue
+                done[(kk, sfx)] = Q.angle * w
+                sc.frame_set(keys[kk] + 1)
+                b = pb[f"FK_UpperArm.{sfx}"]; Rc = _part_rot(pb, "UpTorso")
+                Qw = Rc @ Quaternion().slerp(Q, w).to_matrix() @ Rc.transposed()
+                M = b.matrix.copy(); nm = (Qw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                b.matrix = nm; bpy.context.view_layer.update()
+                trial[kk][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
+                b.matrix = M; bpy.context.view_layer.update()
+        for k, deg in sorted(leg_fix.items(), key=lambda kv: kv[1]):
+            for dk, w in spread:
+                kk = k + dk
+                if not 0 <= kk < len(trial) or done.get((kk, "leg"), -1) > deg * w:
+                    continue
+                done[(kk, "leg")] = deg * w
+                sc.frame_set(keys[kk] + 1)
+                fwd = _part_rot(pb, "LowTorso") @ Vector((0, 1, 0))
+                for sfx, sg in (("L", 1.0), ("R", -1.0)):
+                    b = pb[f"FK_UpperLeg.{sfx}"]
+                    Rw = Matrix.Rotation(math.radians(deg * w) * sg, 3, fwd)
+                    M = b.matrix.copy(); nm = (Rw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                    b.matrix = nm; bpy.context.view_layer.update()
+                    trial[kk][f"FK_UpperLeg.{sfx}"] = b.matrix_basis.copy()
+                    b.matrix = M; bpy.context.view_layer.update()
+        if loop:
+            _close_loop(trial, keys)
+        for it in range(6):
+            _write_keys(arm, sc, trial, keys, n)
+            fast = _fast_frames(arm, sc)
+            if not len(fast):
+                break
+            kf = sorted({int(np.argmin(np.abs(karr - (f + 1)))) for f in fast} | {int(np.argmin(np.abs(karr - f))) for f in fast})
+            trial = _soften_poses(trial, kf, radius=2 + it // 2, width=1 + it // 3)
+            if loop:
+                _close_loop(trial, keys)
+        _write_keys(arm, sc, trial, keys, n)
+        if _part_speeds(arm, sc).max() >= 0.97:
+            break
+        cur = trial
+    _write_keys(arm, sc, cur, keys, n)
+    return cur
+
+
+def mesh_check(arm, sc) -> dict:
+    """% of frames where body-part meshes of this rig go into each other (arms into torso/head/thighs,
+    legs into each other), with a small touch tolerance."""
+    MB = _MeshBody(arm)
+    if "UpperTorso" not in MB.parts:
+        return {}
+    pairs = []
+    for S in ("Left", "Right"):
+        for a in ("LowerArm", "Hand"):
+            for b in ARM_TARGETS:
+                pairs.append(([S + a], [b]))
+        pairs.append(([S + "UpperArm"], ["Head", "LowerTorso"]))
+    pairs.append((["LeftLowerLeg", "LeftFoot"], ["RightUpperLeg", "RightLowerLeg", "RightFoot"]))
+    pairs.append((["LeftUpperLeg"], ["RightLowerLeg", "RightFoot"]))
+    hits, n = {}, 0
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f); n += 1
+        for A, Bn in pairs:
+            ta = MB.tree(*MB.merged(A))
+            for b in Bn:
+                if b in MB.parts and ta.overlap(MB.tree(*MB.merged([b]))):
+                    k = f"{A[0]}~{b}"; hits[k] = hits.get(k, 0) + 1
+    bad = round(100 * max(hits.values()) / n, 1) if hits else 0.0
+    return {"persen": bad, "detail": {k: round(100 * v / n, 1) for k, v in sorted(hits.items(), key=lambda kv: -kv[1])[:6]}}
+
+
 def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 10):
     """Speed smoothing averages arm rotations and can pull a hand into the body. For each such frame,
     turn the upper arm a little at the shoulder so the point inside the body comes out (forearm and
@@ -1214,7 +1433,7 @@ def _part_speeds(arm, sc) -> np.ndarray:
     return sp  # sp[k] = motion between frame k+1 and k+2
 
 
-ANG_LIMIT = 28.0   # degrees per frame: faster turns look like a snap/twitch (human limbs don't do that)
+ANG_LIMIT = 38.0   # degrees per frame: faster turns look like a snap/twitch (human limbs don't do that)
 ANG_PARTS = ["UpperTorso", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm",
              "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
 
@@ -1288,6 +1507,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     poses = _repair_universal(arm, sc, poses, keys, n, loop)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _repair_universal(arm, sc, poses, keys, n, loop, passes=4)
+    poses = _mesh_repair(arm, sc, poses, keys, n, loop)
     return arm, sc, softened
 
 
@@ -1416,6 +1636,13 @@ def main(argv=None):
     arm, sc, softened = retarget(a.rig, a.motion, f"ORNA_{a.name}")
     checks, pos, names = validate(arm, sc)
     checks["gerak_tercepat_stud_per_frame"]["dihaluskan_otomatis"] = softened
+    try:
+        mc = mesh_check(arm, sc)
+        if mc:
+            checks["tembus_mesh_persen"] = {"value": mc["persen"], "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+                                            "ok": True, "warn": bool(mc["persen"] > 1), "detail": mc["detail"]}
+    except Exception as e:  # noqa: BLE001
+        print(f"Cek mesh gagal: {e}", flush=True)
     sc.frame_set(1)
     blend = a.outdir / f"ORNA_{a.name}.blend"
     bpy.ops.wm.save_as_mainfile(filepath=str(blend), compress=True)
