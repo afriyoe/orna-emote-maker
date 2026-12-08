@@ -320,7 +320,6 @@ def main(argv=None):
     keys = ("orang", "mulai", "durasi", "loop", "geser_badan", "kedalaman", "rig")
     overrides = {k: getattr(a, k) for k in keys}
     if a.from_env:
-        import os
         for k in keys:
             v = os.environ.get(f"INPUT_{k.upper()}", "").strip()
             if v and v.lower() not in ("ikuti pengaturan", "default", "-"):
