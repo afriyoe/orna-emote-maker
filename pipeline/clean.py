@@ -429,7 +429,8 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     U2, g2 = unwrap_yaw(W)
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])
     seg = slice(c0, c1 + 1)
-    np.savez_compressed(out_npz, W=W[seg], rootx=rootx[seg], depthf=depthf[seg], yaw=yaw[seg], loop=np.array(st.loop))
+    np.savez_compressed(out_npz, W=W[seg], rootx=rootx[seg], depthf=depthf[seg], yaw=yaw[seg], loop=np.array(st.loop),
+                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)))
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),

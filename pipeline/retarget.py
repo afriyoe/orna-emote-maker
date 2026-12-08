@@ -417,7 +417,11 @@ class Retargeter:
         STEP_KEYS = 3                                   # a step takes ~0.2 s
         for s in ("L", "R"):
             a = ank[s]; prev = self.plant.get(s) or {}
-            contact = (a.z - zmin) < 0.06 * leg
+            vc = getattr(self, "contact", None)
+            if vc is not None and getattr(self, "cur_i", None) is not None and self.cur_i < len(vc):
+                contact = bool(vc[self.cur_i, 0 if s == "L" else 1])     # what the video shows
+            else:
+                contact = (a.z - zmin) < 0.06 * leg
             st = {"pin": None, "off": Vector(), "step": None}
             if contact:
                 pin = prev.get("pin")
@@ -443,6 +447,20 @@ class Retargeter:
             st["off"] = t - a
             self.plant[s] = st
             tgt[s] = t
+        # Feet that stand on the floor in the video stand on the floor here too, at the same height: the
+        # higher one comes down (if a wide stance can't reach, the hips sink a little - knees bend).
+        vc = getattr(self, "contact", None)
+        if vc is not None and getattr(self, "cur_i", None) is not None and self.cur_i < len(vc):
+            down = [s_ for s_, j in (("L", 0), ("R", 1)) if vc[self.cur_i, j]]
+            if len(down) == 2:
+                zfloor = min(tgt[s_].z for s_ in down)
+                for s_ in down:
+                    L = sum(lens[s_]) * 0.985
+                    hd = Vector((tgt[s_].x - hip[s_].x, tgt[s_].y - hip[s_].y, 0)).length
+                    zr = hip[s_].z - math.sqrt(max(L * L - hd * hd, 0.0))     # lowest reachable ankle height
+                    zfloor = max(zfloor, zr)
+                for s_ in down:
+                    tgt[s_] = Vector((tgt[s_].x, tgt[s_].y, zfloor))
         # Roblox: the body may not travel far from its start, a deep crouch counts too -> soft-limit how far
         # the hips sink below standing (legs straighten a little, the bend still reads)
         H0 = max(hip["L"].z, hip["R"].z)
@@ -479,8 +497,54 @@ class Retargeter:
                 sa = max(0.0, 1 - ca * ca) ** 0.5
                 K = H + dn * (l1 * ca) + pole * (l1 * sa)
                 up, lo = K - H, (H + dn * dist) - K
+            up, lo = self._knee_within_limits(s, H, up, lo, Rp)
             out[s] = self.leg_parts(s, up, lo, Rp, legs[s][1])
         return out
+
+    def _leg_twist(self, up, lo, Rp):
+        """Thigh twist (rad) that a knee bending towards lo needs, relative to an untwisted swing."""
+        RpT = Rp.to_3x3().transposed()
+        ul = (RpT @ up).normalized(); fl = (RpT @ lo).normalized()
+        y0 = Vector((0, 0, -1)).rotation_difference(ul) @ Vector((0, 1, 0)); y0 = y0 - ul * y0.dot(ul)
+        fp = fl - ul * fl.dot(ul)
+        if y0.length < 1e-6 or fp.length < 1e-3:
+            return 0.0
+        y0.normalize(); want = -fp.normalized()
+        return math.atan2(y0.cross(want).dot(ul), y0.dot(want))
+
+    def _knee_within_limits(self, s, H, up, lo, Rp, lim_deg: float = 45.0):
+        """Same hip and ankle, but the knee placed on its circle (around the hip-ankle line) as close as
+        possible to where the dancer's knee points while the hip twist stays possible. So the foot still
+        lands exactly where it should (no floating foot from a clamped twist)."""
+        T = H + up + lo
+        lim = math.radians(lim_deg)
+        bend = up.angle(lo) if up.length > 1e-6 and lo.length > 1e-6 else 0.0
+        if bend < math.radians(12) or abs(self._leg_twist(up, lo, Rp)) <= lim:
+            return up, lo
+        l1, l2 = up.length, lo.length
+        d = T - H; dist = d.length
+        if dist < 1e-6:
+            return up, lo
+        dn = d / dist
+        ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
+        ca = max(-1.0, min(1.0, ca)); sa = math.sqrt(max(0.0, 1 - ca * ca))
+        C = H + dn * (l1 * ca); r = l1 * sa
+        K0 = H + up
+        e1 = K0 - C - dn * (K0 - C).dot(dn)
+        if e1.length < 1e-6:
+            return up, lo
+        e1.normalize(); e2 = dn.cross(e1)
+        best = None
+        for k in range(1, 37):
+            for sg in (1, -1):
+                a = sg * k * math.radians(5)
+                K = C + (e1 * math.cos(a) + e2 * math.sin(a)) * r
+                u2, l2v = K - H, T - K
+                if abs(self._leg_twist(u2, l2v, Rp)) <= lim:
+                    best = (u2, l2v); break
+            if best:
+                break
+        return best if best else (up, lo)
 
     def foot_world(self, s):
         b = self.pb[f"FK_Foot.{s}"]
@@ -495,6 +559,10 @@ class Retargeter:
         pitch = math.atan2(-d.z, max(Vector((d.x, d.y, 0)).length, 1e-6)) if d.length > 1e-6 else 0.0
         pitch -= self.pitch0.get(s, 0.0)
         target = max(math.radians(-8), min(math.radians(50), pitch * 0.8))     # toes down = +
+        vc = getattr(self, "contact", None)
+        if vc is not None and getattr(self, "cur_i", None) is not None and self.cur_i < len(vc) \
+                and vc[self.cur_i, 0 if s == "L" else 1]:
+            target = 0.0          # standing on the floor: sole flat (the ankle limit still lifts the heel)
         a = Rs @ Vector((0, 1, 0)); b = Rs @ Vector((0, 0, 1))
         # toe direction t(phi) = cos(phi) a + sin(phi) b ; want t.z = -sin(target)
         want = -math.sin(target)
@@ -634,6 +702,8 @@ class Retargeter:
         tw = max(-lim, min(lim, tw))
         if ptw is not None:                       # and never more than 25 deg of twist change per key
             step = math.radians(40 if abs(ptw) > lim else 25)       # unwind faster when beyond the limit
+            if key.startswith("leg"):
+                step = math.radians(70)        # the knee's direction follows the leg's geometry
             tw = ptw + max(-step, min(step, tw - ptw))
         self.prev_front[key + "_tw"] = tw
         yd = (Quaternion(ul, tw) @ y0).normalized()
@@ -734,7 +804,12 @@ class Retargeter:
         if hd is not None:
             hd = Vector((hd.x, hd.y, 0))
             hd = hd.normalized() if hd.length > 1e-6 else None
-        Rt, Rl, bend = self._hinge("leg" + side, RpT @ up, RpT @ lo, Vector((0, 1, 0)), False, 45.0, heading=hd)
+        Rt, Rl, bend = self._hinge("leg" + side, RpT @ up, RpT @ lo, Vector((0, 1, 0)), False, 52.0, heading=hd)
+        # the shin goes EXACTLY where the foot must land (a nearly straight knee's plane is invisible, a
+        # foot off the floor is not); a bent knee stays a pure hinge because its plane already matches
+        fl = Rt.transposed() @ (RpT @ lo)
+        if fl.length > 1e-6:
+            Rl = Vector((0, 0, -1)).rotation_difference(fl.normalized()).to_matrix()
         R3 = Rp.to_3x3()
         self.set_abs(f"FK_UpperLeg.{side}", R3 @ Rt)
         self.set_abs(f"FK_LowerLeg.{side}", R3 @ Rt @ Rl)
@@ -865,6 +940,63 @@ def plan_hinge_signs(W, depthf, keys) -> list[dict]:
     return plans
 
 
+_MOTION_I: dict = {}
+
+
+def foot_contacts_2d(I, aspect: float) -> np.ndarray | None:
+    """Feet on the floor from the PICTURE (more reliable than MediaPipe's 3D heights with low / tilted
+    cameras): the lowest point of each foot close to the lowest foot of that frame, relative to the
+    dancer's torso length in the picture, and not moving up/down fast. None if the feet aren't visible."""
+    n = len(I)
+    feet = ((27, 29, 31), (28, 30, 32))
+    vis = np.stack([I[:, list(f), 3].max(1) for f in feet], 1)
+    if np.mean(vis > 0.5) < 0.6:
+        return None
+    low = np.stack([I[:, list(f), 1].max(1) for f in feet], 1)               # image y grows downwards
+    sh = (I[:, 11, :2] + I[:, 12, :2]) / 2; hp = (I[:, 23, :2] + I[:, 24, :2]) / 2
+    tl = np.median(np.hypot((sh[:, 0] - hp[:, 0]) * aspect, sh[:, 1] - hp[:, 1]))
+    ground = low.max(1, keepdims=True)
+    k = 4
+    pad = np.pad(low, ((k, k), (0, 0)), mode="edge")
+    sm = np.stack([np.convolve(pad[:, j], np.ones(2 * k + 1) / (2 * k + 1), mode="valid") for j in (0, 1)], 1)
+    vz = np.abs(np.gradient(sm, axis=0)) * 30
+    c = ((ground - low) < 0.13 * tl) & (vz < 1.0 * tl)
+    c[vis < 0.3] = False
+    return c
+
+
+def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
+    """Which feet stand on the floor in the video, per frame (n, 2) for (L, R): the lowest point of the
+    foot (heel / toe / ankle) near the lowest foot of that moment and not moving fast vertically.
+    (z is up in W; units are metres of the dancer.)"""
+    n = len(W)
+    low = np.stack([W[:, [27, 29, 31], 2].min(1), W[:, [28, 30, 32], 2].min(1)], 1)     # (n, 2)
+    tl = np.median(np.linalg.norm((W[:, 11] + W[:, 12]) / 2 - (W[:, 23] + W[:, 24]) / 2, axis=1))
+    ground = low.min(1, keepdims=True)
+    k = 5
+    pad = np.pad(low, ((k, k), (0, 0)), mode="edge")
+    sm = np.stack([np.convolve(pad[:, j], np.ones(2 * k + 1) / (2 * k + 1), mode="valid") for j in (0, 1)], 1)
+    vz = np.abs(np.gradient(sm, axis=0)) * 30
+    c = ((low - ground) < 0.14 * tl) & (vz < 0.9 * tl)
+    if I is not None:
+        c2 = foot_contacts_2d(I, aspect)
+        if c2 is not None:
+            vis = np.stack([I[:, [27, 29, 31], 3].max(1), I[:, [28, 30, 32], 3].max(1)], 1)
+            c = np.where(vis > 0.5, c2, c)           # trust the picture where the feet are visible
+    # remove flicker: a contact/lift must last at least 3 frames
+    out = c.copy()
+    for j in (0, 1):
+        x = c[:, j].astype(int); i = 0
+        while i < n:
+            e = i
+            while e < n and x[e] == x[i]:
+                e += 1
+            if e - i < 3 and i > 0:
+                out[i:e, j] = out[i - 1, j]
+            i = e
+    return out
+
+
 def _solve(arm, W, rootx, depthf, keys, loop: bool):
     _reset_pose(arm)
     rt = Retargeter(arm)
@@ -875,7 +1007,9 @@ def _solve(arm, W, rootx, depthf, keys, loop: bool):
         dep = np.asarray(depthf)[keys]
         pitch = np.arctan2(-d[:, 2], np.hypot(d[:, 0], d[:, 1] * dep) + 1e-6)
         rt.pitch0[side] = float(np.percentile(pitch, 40))
+    rt.contact = foot_contacts(W, _MOTION_I.get("I"), _MOTION_I.get("aspect", 0.5625))
     for k, i in enumerate(keys):
+        rt.cur_i = i
         rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
         poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
     if loop:
@@ -1481,6 +1615,9 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     W, rootx, depthf = d["W"].copy(), d["rootx"].copy(), d["depthf"]
     yaw = d["yaw"].copy() if "yaw" in d else np.zeros(len(W))
     loop = bool(d["loop"]) if "loop" in d else True
+    _MOTION_I.clear()
+    if "I" in d:
+        _MOTION_I["I"] = d["I"]; _MOTION_I["aspect"] = float(d["aspect"]) if "aspect" in d else 0.5625
     n = len(W)
     keys = list(range(0, n, step))
     if keys[-1] != n - 1:

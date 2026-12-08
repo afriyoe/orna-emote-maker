@@ -174,6 +174,28 @@ for _a, _b in [(1, 4), (2, 5), (3, 6), (7, 8), (9, 10), (11, 12), (13, 14), (15,
     MIRROR[_a], MIRROR[_b] = _b, _a
 
 
+def _parse(res, hsv, W, H, box=None, flip=False):
+    """MediaPipe result (full frame or a crop, optionally mirrored) -> candidate people in full-frame coords."""
+    out = []
+    X0, Y0, cw, ch = box if box else (0, 0, W, H)
+    for pl, wl in zip(res.pose_landmarks, res.pose_world_landmarks):
+        I = np.array([[q.x, q.y, q.z, q.visibility] for q in pl])
+        Wd = np.array([[q.x, q.y, q.z] for q in wl])
+        if flip:
+            I[:, 0] = 1.0 - I[:, 0]; Wd[:, 0] = -Wd[:, 0]
+            I = I[MIRROR]; Wd = Wd[MIRROR]
+        I[:, 0] = (X0 + I[:, 0] * cw) / W; I[:, 1] = (Y0 + I[:, 1] * ch) / H; I[:, 2] *= cw / W
+        if I[[11, 12, 23, 24], 3].min() < 0.2:
+            continue
+        sh = (I[11, :2] + I[12, :2]) / 2; hp = (I[23, :2] + I[24, :2]) / 2
+        if hp[1] < sh[1] + 0.02:            # upside-down skeleton = detection error
+            continue
+        torso = max(np.linalg.norm((sh - hp) * [W / H, 1]), 0.03)
+        out.append({"img": I, "world": Wd, "hip": hp, "sh": sh, "torso": torso,
+                    "app": _appearance(hsv, I[:, :2], I[:, 3], W, H)})
+    return out
+
+
 def _detect_all(video: Path, model: Path):
     """Every person in every frame (full frame, independent detections). Skeletons with the hips above the
     shoulders are MediaPipe mistakes (blurred face, hair over the body) and are dropped. Frames left empty
@@ -184,25 +206,6 @@ def _detect_all(video: Path, model: Path):
     frames = []
     last_box = None
 
-    def parse(res, hsv, box=None, flip=False):
-        out = []
-        X0, Y0, cw, ch = box if box else (0, 0, W, H)
-        for pl, wl in zip(res.pose_landmarks, res.pose_world_landmarks):
-            I = np.array([[q.x, q.y, q.z, q.visibility] for q in pl])
-            Wd = np.array([[q.x, q.y, q.z] for q in wl])
-            if flip:
-                I[:, 0] = 1.0 - I[:, 0]; Wd[:, 0] = -Wd[:, 0]
-                I = I[MIRROR]; Wd = Wd[MIRROR]
-            I[:, 0] = (X0 + I[:, 0] * cw) / W; I[:, 1] = (Y0 + I[:, 1] * ch) / H; I[:, 2] *= cw / W
-            if I[[11, 12, 23, 24], 3].min() < 0.2:
-                continue
-            sh = (I[11, :2] + I[12, :2]) / 2; hp = (I[23, :2] + I[24, :2]) / 2
-            if hp[1] < sh[1] + 0.02:            # upside-down skeleton = detection error
-                continue
-            torso = max(np.linalg.norm((sh - hp) * [W / H, 1]), 0.03)
-            out.append({"img": I, "world": Wd, "hip": hp, "sh": sh, "torso": torso,
-                        "app": _appearance(hsv, I[:, :2], I[:, 3], W, H)})
-        return out
 
     try:
         while True:
@@ -211,19 +214,19 @@ def _detect_all(video: Path, model: Path):
                 break
             rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
-            cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)), hsv)
+            cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)), hsv, W, H)
             if not cands and last_box is not None:
                 X0, Y0, X1, Y1 = last_box
                 crop = rgb[Y0:Y1, X0:X1]
                 for flip in (False, True):
                     c = np.ascontiguousarray(crop[:, ::-1] if flip else crop)
-                    cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv,
+                    cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv,
                                   (X0, Y0, X1 - X0, Y1 - Y0), flip)
                     if cands:
                         break
             if not cands:
                 c = np.ascontiguousarray(rgb[:, ::-1])
-                cands = parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv, None, True)
+                cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv, W, H, None, True)
             if cands:
                 I = max(cands, key=lambda q: q["torso"])["img"]
                 x0, y0 = I[:, 0].min(), I[:, 1].min(); x1, y1 = I[:, 0].max(), I[:, 1].max()
@@ -234,6 +237,80 @@ def _detect_all(video: Path, model: Path):
     finally:
         det.close(); cap.release()
     return frames, W, H
+
+
+def _box_of(c, W, H):
+    I = c["img"]; m = I[:, 3] > 0.3
+    if m.sum() < 6:
+        m = np.ones(len(I), bool)
+    x0, y0 = I[m, 0].min() * W, I[m, 1].min() * H; x1, y1 = I[m, 0].max() * W, I[m, 1].max() * H
+    return np.array([x0, y0, x1, y1])
+
+
+def _rescue_gaps(video: Path, model: Path, frames, choice, W, H) -> int:
+    """The tracked person is sometimes simply not detected (a big dancer close to a low camera, people
+    overlapping) while someone else is. For every frame where she is missing, look again around where she
+    must be (box interpolated from the frames before/after), on a zoomed crop and mirrored."""
+    n = len(frames)
+    have = [t for t in range(n) if choice[t] is not None]
+    if not have or len(have) == n:
+        return 0
+    boxes = {t: _box_of(frames[t][choice[t]], W, H) for t in have}
+    gaps = [t for t in range(n) if choice[t] is None]
+    det = _landmarker(model, vision.RunningMode.IMAGE, 2)
+    cap = cv2.VideoCapture(str(video))
+    found = 0
+    hv = np.array(have)
+    try:
+        gi = 0
+        for t in range(n):
+            ok, img = cap.read()
+            if not ok:
+                break
+            if gi >= len(gaps) or gaps[gi] != t:
+                continue
+            gi += 1
+            i = np.searchsorted(hv, t)
+            p = hv[i - 1] if i > 0 else None; q = hv[i] if i < len(hv) else None
+            if p is None and q is None:
+                continue
+            if p is None or (q is not None and t - p > 60 and q - t < t - p):
+                bx = boxes[q]
+            elif q is None or q - t > 60:
+                bx = boxes[p]
+            else:
+                w = (t - p) / max(q - p, 1); bx = boxes[p] * (1 - w) + boxes[q] * w
+            cx, cy = (bx[0] + bx[2]) / 2, (bx[1] + bx[3]) / 2
+            size = max(bx[2] - bx[0], bx[3] - bx[1])
+            rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+            hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+            got = []
+            for pad in (0.65, 0.9):
+                s_ = size * pad
+                X0, Y0 = int(max(0, cx - s_)), int(max(0, cy - s_)); X1, Y1 = int(min(W, cx + s_)), int(min(H, cy + s_))
+                if X1 - X0 < 32 or Y1 - Y0 < 32:
+                    continue
+                crop = rgb[Y0:Y1, X0:X1]
+                for flip in (False, True):
+                    c = np.ascontiguousarray(crop[:, ::-1] if flip else crop)
+                    cand = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv, W, H,
+                                  (X0, Y0, X1 - X0, Y1 - Y0), flip)
+                    # must be where she is expected (hip near the predicted box centre)
+                    for cd in cand:
+                        hx, hy = cd["hip"][0] * W, cd["hip"][1] * H
+                        if abs(hx - cx) < 0.35 * size and abs(hy - cy) < 0.35 * size:
+                            got.append(cd)
+                    if got:
+                        break
+                if got:
+                    break
+            if got:
+                g = max(got, key=lambda c: c["torso"])
+                g["rescued"] = True
+                frames[t].append(g); found += 1
+    finally:
+        det.close(); cap.release()
+    return found
 
 
 def _select_track(frames, W, H, start_hip, n_iter: int = 3, max_gap: int = 24):
@@ -371,6 +448,10 @@ def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = Non
     hx, hy, _ = pick_initial(video, model, rule)
     frames, W, H = _detect_all(video, model)
     choice = _select_track(frames, W, H, np.array([hx, hy]))
+    for _ in range(2):                       # look again where the dancer went missing, then re-select
+        if not _rescue_gaps(video, model, frames, choice, W, H):
+            break
+        choice = _select_track(frames, W, H, np.array([hx, hy]))
     world, imgl, valid = [], [], []
     for t, c in enumerate(choice):
         if c is None:
