@@ -1,16 +1,16 @@
 {
   "name": "tes_tiktok_dance",
   "video": "input/tes_tiktok_dance.mp4",
-  "created": "2026-12-08 13:15 WIB",
+  "created": "2026-12-08 21:49 WIB",
   "status": "ok",
   "settings": {
-    "orang": "kanan",
+    "orang": "terbesar",
     "mulai": 14.5,
     "durasi": 9.5,
     "loop": true,
     "geser_badan": 0.6,
     "kedalaman": 0.55,
-    "rig": "blocky"
+    "rig": "rthro"
   },
   "segment": {
     "start_s": 14.5,
@@ -19,7 +19,7 @@
     "mode": "manual"
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 0.945,
+  "tracked_ratio": 0.972,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 5,
@@ -37,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.807,
+        "value": 0.844,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.321,
+        "value": 0.407,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -55,27 +55,60 @@
         "ok": true,
         "warn": false
       },
-      "siku_terbalik_persen": {
-        "value": 0.0,
-        "limit": "0 (siku menekuk ke belakang)",
+      "kaki_meluncur_stud_per_detik": {
+        "value": 1.55,
+        "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
-      "siku_miring_persen": {
-        "value": 0.0,
-        "limit": "kecil (siku menekuk ke samping)",
+      "tembus_mesh_persen": {
+        "value": 0.7,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": false
+        "warn": false,
+        "detail": {
+          "RightHand~UpperTorso": 0.7,
+          "RightLowerArm~UpperTorso": 0.4,
+          "RightLowerArm~Head": 0.4,
+          "RightHand~Head": 0.4
+        }
       },
       "tembus_badan_persen": {
-        "value": 0.0,
-        "limit": "kecil (lengan masuk ke badan)",
+        "value": 3.2,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
-        "warn": false
+        "warn": true,
+        "detail": {
+          "RightHand": 3.2,
+          "RightLowerArm": 2.8
+        }
       },
-      "kaki_meluncur_stud_per_detik": {
-        "value": 0.98,
-        "limit": "kecil (telapak menapak diam)",
+      "terpelintir_persen": {
+        "value": 0.0,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.4,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightLowerArm": 0.4
+        }
+      },
+      "frame_bermasalah_persen": {
+        "value": 3.5,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       }
