@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 13:49 WIB",
+  "created": "2026-12-08 18:26 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -50,11 +50,11 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.673,
+        "value": 0.683,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 2
+        "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
         "value": 0.532,
@@ -69,10 +69,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.23,
+        "value": 2.41,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
+      },
+      "tembus_mesh_persen": {
+        "value": 0.0,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
