@@ -1,9 +1,8 @@
 {
   "name": "trend_suara_asli_-_cica_aja",
   "video": "input/trend_suara_asli_-_cica_aja.mp4",
-  "created": "2026-12-08 23:54 WIB",
+  "created": "2026-12-09 01:46 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@fiona_piyopiyo/video/7712412267878419720",
   "settings": {
     "orang": "kanan",
     "mulai": "auto",
@@ -14,22 +13,29 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 0.0,
-    "end_s": 9.5,
+    "start_s": 0.1,
+    "end_s": 9.6,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 1.0,
+  "tracked_ratio": 0.996,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 0,
   "kaki_terlihat": {
     "L": 0.92,
     "R": 0.93,
-    "naik_turun_cm": 1.4
+    "naik_turun_cm": 1.5
   },
   "turns_repaired": [],
+  "varian": {
+    "dipilih": "halus",
+    "skor": {
+      "halus": 3.9000000000000004,
+      "asli": 4.48
+    }
+  },
   "validation": {
     "checks": {
       "durasi_detik": {
@@ -38,17 +44,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.798,
+        "value": 0.725,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.601,
+        "value": 0.55,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -57,19 +63,18 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.27,
+        "value": 0.96,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 1.8,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "detail": {
-          "RightHand~UpperTorso": 1.8,
-          "RightLowerArm~UpperTorso": 0.4
+          "LeftHand~LeftUpperLeg": 0.4
         }
       },
       "tembus_badan_persen": {
@@ -94,20 +99,35 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 1.1,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightHand": 1.1,
-          "RightUpperArm": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.1,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 18.5,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 0.0,
+          "1-2": 13.0,
+          "2-3": 17.0,
+          "3-4": 0.0,
+          "4-5": 0.0,
+          "5-6": 0.0,
+          "6-7": 47.0,
+          "7-8": 57.0,
+          "8-9": 33.0,
+          "9-10": 0.0
+        }
       }
     },
     "bake": {
