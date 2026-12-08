@@ -1,10 +1,9 @@
 {
-  "id": "20261208103600",
-  "status": "done",
-  "created": "2026-12-08T03:35:15Z",
+  "id": "20261208105000",
+  "created": "2026-12-08T03:51:56Z",
   "duration": 20,
   "location": "garage",
-  "change": true,
+  "change": false,
   "switchMode": 2,
   "brand": true,
   "products": true,
@@ -39,7 +38,7 @@
       "account": "headless_m"
     }
   ],
-  "started": "2026-12-08T03:36:05Z",
-  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47980036104",
-  "finished": "2026-12-08T03:39:01Z"
+  "status": "running",
+  "started": "2026-12-08T03:52:22Z",
+  "run": "https://github.com/afriyoe/orna-emote-maker/actions/runs/47982125598"
 }
