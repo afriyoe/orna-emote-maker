@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 13:01 WIB",
+  "created": "2026-12-08 13:49 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -10,7 +10,7 @@
     "loop": true,
     "geser_badan": 0.6,
     "kedalaman": 0.55,
-    "rig": "blocky"
+    "rig": "rthro"
   },
   "segment": {
     "start_s": 0.0,
@@ -50,14 +50,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.846,
+        "value": 0.673,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.402,
+        "value": 0.532,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -68,27 +68,43 @@
         "ok": true,
         "warn": false
       },
-      "siku_terbalik_persen": {
-        "value": 0.0,
-        "limit": "0 (siku menekuk ke belakang)",
+      "kaki_meluncur_stud_per_detik": {
+        "value": 2.23,
+        "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": false
-      },
-      "siku_miring_persen": {
-        "value": 0.0,
-        "limit": "kecil (siku menekuk ke samping)",
-        "ok": true,
-        "warn": false
+        "warn": true
       },
       "tembus_badan_persen": {
         "value": 0.0,
-        "limit": "kecil (lengan masuk ke badan)",
+        "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
-        "warn": false
+        "warn": false,
+        "detail": {}
       },
-      "kaki_meluncur_stud_per_detik": {
-        "value": 1.49,
-        "limit": "kecil (telapak menapak diam)",
+      "terpelintir_persen": {
+        "value": 0.0,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.0,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "frame_bermasalah_persen": {
+        "value": 0.0,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       }
