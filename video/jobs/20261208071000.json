@@ -1,0 +1,41 @@
+{
+  "id": "20261208071000",
+  "status": "pending",
+  "created": "2026-12-08T00:09:26Z",
+  "duration": 20,
+  "change": true,
+  "switchMode": 0,
+  "brand": true,
+  "products": true,
+  "brandPct": 60,
+  "productPct": 100,
+  "dancers": [
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 2,
+      "gender": "f",
+      "account": "random"
+    },
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 1,
+      "gender": "m",
+      "account": "random"
+    },
+    {
+      "emote": {
+        "type": "default",
+        "index": 2
+      },
+      "pos": 3,
+      "gender": "f",
+      "account": "random"
+    }
+  ]
+}
