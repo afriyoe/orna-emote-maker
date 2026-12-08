@@ -13,6 +13,7 @@ import argparse
 import datetime as dt
 import json
 import shutil
+import os
 import subprocess
 import sys
 import time
@@ -126,11 +127,7 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
              [str(HERE / "clean.py"), str(work / "pose.npz"), str(video), "--out", str(work / "motion.npz"),
               "--meta", str(work / "clean.json"), "--overrides", json.dumps(overrides)])
         meta.update(json.loads((work / "clean.json").read_text()))
-        tmp_out = work / "out"
-        step("3/4 Memasang gerakan ke rig ORNA & bake .rbxanim",
-             [str(HERE / "retarget.py"), "--rig", str(RIGS[st.rig]["file"]), "--motion", str(work / "motion.npz"),
-              "--addon", str(addon), "--outdir", str(tmp_out), "--workdir", str(work), "--name", name,
-              "--export-rig", str(RIGS["blocky"]["file"])])
+        tmp_out, meta["varian"] = retarget_best(work, name, st, addon)
         meta["validation"] = json.loads((work / "validation.json").read_text())
         seg = meta["segment"]
         step("4/4 Membuat preview",
@@ -151,6 +148,54 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
     write_json(outdir / "meta.json", meta)
     write_report(outdir, meta)
     return meta
+
+
+# Two retarget variants run side by side (smoothed arms / tracked arms); the one with fewer problem
+# frames wins (tie -> smoother). The post-solve guards react strongly to small changes, so picking the
+# better of two is more reliable than any single setting.
+VARIANTS = {"halus": {"ORNA_EURO_MIN": "1.2"}, "asli": {"ORNA_EURO_MIN": "0"}}
+
+
+def _score(v: dict) -> float:
+    c = v.get("checks", {})
+    g = lambda k: float(c.get(k, {}).get("value", 0) or 0)  # noqa: E731
+    return g("frame_bermasalah_persen") + 0.5 * g("tembus_mesh_persen") + (100 if not c.get("gerak_tercepat_stud_per_frame", {}).get("ok", True) else 0)
+
+
+def retarget_best(work: Path, name: str, st, addon: Path):
+    print("::group::3/4 Memasang gerakan ke rig ORNA & bake .rbxanim (2 varian, dipilih terbaik)", flush=True)
+    t = time.time(); procs = {}
+    for vn, env in VARIANTS.items():
+        vw = work / f"var_{vn}"
+        if vw.exists():
+            shutil.rmtree(vw)
+        vw.mkdir(parents=True)
+        shutil.copy(work / "motion.npz", vw / "motion.npz")
+        args = [sys.executable, str(HERE / "retarget.py"), "--rig", str(RIGS[st.rig]["file"]), "--motion",
+                str(vw / "motion.npz"), "--addon", str(addon), "--outdir", str(vw / "out"), "--workdir", str(vw),
+                "--name", name, "--export-rig", str(RIGS["blocky"]["file"])]
+        procs[vn] = subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+                                     env={**os.environ, **env})
+    scores, logs = {}, {}
+    for vn, pr in procs.items():
+        logs[vn] = pr.communicate()[0] or ""
+        vf = work / f"var_{vn}" / "validation.json"
+        if pr.returncode == 0 and vf.exists():
+            scores[vn] = _score(json.loads(vf.read_text()))
+        print(f"[{vn}] kode {pr.returncode}, skor {scores.get(vn)}")
+    if not scores:
+        print(logs.get("halus", "")[-4000:]); print("::endgroup::", flush=True)
+        msg = next((ln.split("Error:", 1)[-1].strip() for ln in reversed(logs.get("halus", "").splitlines())
+                    if "Error" in ln), "")
+        raise StepError(f"3/4 Memasang gerakan gagal: {msg or 'lihat log Actions'}")
+    best = min(scores, key=lambda vn: (scores[vn] - (0.3 if vn == "halus" else 0.0)))
+    print(logs[best][-3000:])
+    vw = work / f"var_{best}"
+    for f in vw.iterdir():
+        if f.is_file() and f.name != "motion.npz":
+            shutil.copy(f, work / f.name)
+    print(f"dipilih: {best} ({time.time() - t:.0f} s)\n::endgroup::", flush=True)
+    return vw / "out", {"dipilih": best, "skor": scores}
 
 
 def main(argv=None):

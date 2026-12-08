@@ -1697,6 +1697,10 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     # Speed limit (Roblox: < 1 stud per frame). Smooth the *solved rig motion* around the fast frames:
     # low-pass on the output always converges (smoothing the input could create new spikes in the IK).
     poses = _solve(arm, W, rootx, depthf, keys, loop)
+    if not EURO_LATE:
+        poses = _euro_guarded(arm, sc, poses, keys, n)   # tracking jitter out first; every guard below sees it
+        if loop:
+            _close_loop(poses, keys)
     raw_poses = [dict(p) for p in poses]          # collision-checked solve, before speed smoothing
     karr = np.array(keys)
     MAX_IT = 24
@@ -1718,6 +1722,10 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
                               bones=None if it < SOFT_ALL_ITERS else kb)
         if loop:
             _close_loop(poses, keys)
+    if EURO_LATE:
+        poses = _euro_smooth(poses, keys)
+        if loop:
+            _close_loop(poses, keys)
     poses = _repair_universal(arm, sc, poses, keys, n, loop)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _repair_universal(arm, sc, poses, keys, n, loop, passes=4)
@@ -1730,6 +1738,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     poses = _mesh_repair(arm, sc, poses, keys, n, loop, passes=3)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _foot_lock(arm, sc, poses, keys, n, loop)
+    poses = _speed_final(arm, sc, poses, keys, n, loop)
     return arm, sc, softened
 
 
@@ -1865,6 +1874,119 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         _close_loop(out, keys)
     _write_keys(arm, sc, out, keys, n)
     return out
+
+
+EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.2"))     # Hz: cutoff when the joint is still
+EURO_LATE = os.environ.get("ORNA_EURO_LATE", "0") == "1"
+EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "0.6"))   # how fast the cutoff opens with speed
+EURO_BONES = ["UpTorso", "HEAD"] + [f"FK_{x}.{s}" for s in ("L", "R") for x in ("UpperArm", "LowerArm", "Hand")]
+
+
+def _euro_pass(q, dt, mincut, beta):
+    """One Euro filter (Casiez et al.) over unit quaternions (rows), sign-continuous; returns filtered."""
+    def alpha(fc):
+        tau = 1.0 / (2 * math.pi * fc); return 1.0 / (1.0 + tau / dt)
+    out = q.copy(); dx_prev = np.zeros(4)
+    for i in range(1, len(q)):
+        dx = (q[i] - out[i - 1]) / dt
+        a_d = alpha(1.0)
+        dx_s = dx_prev + a_d * (dx - dx_prev); dx_prev = dx_s
+        fc = mincut + beta * np.linalg.norm(dx_s)
+        a = alpha(fc)
+        out[i] = out[i - 1] + a * (q[i] - out[i - 1])
+        out[i] /= np.linalg.norm(out[i]) + 1e-12
+    return out
+
+
+def _euro_smooth(poses, keys):
+    """Speed-adaptive smoothing of arm / head / chest rotations, run forward and backward (no lag):
+    removes the jitter of video tracking while fast moves keep their snap. UGC dances: arm jerk ~1.2,
+    ours was 1.6-2.3."""
+    if EURO_MIN <= 0 or len(poses) < 5:
+        return poses
+    dt = (keys[1] - keys[0]) / FPS
+    out = [dict(p) for p in poses]
+    for b in EURO_BONES:
+        if b not in poses[0]:
+            continue
+        Q = []
+        for p in poses:
+            qq = p[b].to_quaternion(); v = np.array(qq[:])
+            if Q and np.dot(v, Q[-1]) < 0:
+                v = -v
+            Q.append(v)
+        Q = np.array(Q)
+        f = _euro_pass(Q, dt, EURO_MIN, EURO_BETA)
+        bwd = _euro_pass(Q[::-1].copy(), dt, EURO_MIN, EURO_BETA)[::-1]
+        for k in range(len(poses)):
+            v = f[k] + bwd[k]; v /= np.linalg.norm(v) + 1e-12
+            loc = poses[k][b].translation
+            out[k][b] = Matrix.Translation(loc) @ Quaternion(v).to_matrix().to_4x4()
+    return out
+
+
+
+def _arm_hit_keys(arm, sc, poses, keys, n):
+    from r15body import arm_hits
+    pb = arm.pose.bones
+    _write_keys(arm, sc, poses, keys, n)
+    hits = set()
+    for k, i in enumerate(keys):
+        sc.frame_set(i + 1)
+        Rc = _part_rot(pb, "UpTorso"); RcT = Rc.transposed(); Rlow = RcT @ _part_rot(pb, "LowTorso")
+        for sfx, S in (("L", "Left"), ("R", "Right")):
+            if arm_hits(S, RcT @ _part_rot(pb, f"FK_UpperArm.{sfx}"), RcT @ _part_rot(pb, f"FK_LowerArm.{sfx}"),
+                        RcT @ _part_rot(pb, f"FK_Hand.{sfx}"), Rlow):
+                hits.add((k, sfx))
+    return hits
+
+
+def _euro_guarded(arm, sc, poses, keys, n):
+    """Smoothing must not pull an arm into the body: where the smoothed arm hits the body and the
+    tracked one did not, that arm keeps the tracked pose (blended into its neighbours)."""
+    sm = _euro_smooth(poses, keys)
+    if sm is poses:
+        return poses
+    raw_hits = _arm_hit_keys(arm, sc, poses, keys, n)
+    sm_hits = _arm_hit_keys(arm, sc, sm, keys, n)
+    bad = sm_hits - raw_hits
+    if not bad:
+        return sm
+    w = {}
+    for k, sfx in bad:
+        for kk, ww in ((k, 1.0), (k - 1, 0.6), (k + 1, 0.6), (k - 2, 0.25), (k + 2, 0.25)):
+            if 0 <= kk < len(sm):
+                w[(kk, sfx)] = max(w.get((kk, sfx), 0.0), ww)
+    out = [dict(p) for p in sm]
+    for (kk, sfx), ww in w.items():
+        for b in (f"FK_UpperArm.{sfx}", f"FK_LowerArm.{sfx}", f"FK_Hand.{sfx}"):
+            qa, qb = sm[kk][b].to_quaternion(), poses[kk][b].to_quaternion()
+            q = qa.slerp(qb, ww)
+            out[kk][b] = Matrix.Translation(sm[kk][b].translation) @ q.to_matrix().to_4x4()
+    return out
+
+
+
+def _speed_final(arm, sc, poses, keys, n, loop, iters: int = 12):
+    """Last safety net: the repairs after the speed smoothing (collisions, twist, foot lock) can create a
+    spike again; Roblox needs < 1 stud/frame, so smooth whatever is too fast once more."""
+    karr = np.array(keys)
+    for it in range(iters):
+        _write_keys(arm, sc, poses, keys, n)
+        fb = _fast_bones(arm, sc)
+        if not fb:
+            break
+        kb = {}
+        for f, bs in fb.items():
+            for kk in {int(np.argmin(np.abs(karr - (f + 1)))), int(np.argmin(np.abs(karr - f)))}:
+                if kk in kb and kb[kk] is None:
+                    continue
+                kb[kk] = None if bs is None else (kb.get(kk) or set()) | bs
+        poses = _soften_poses(poses, sorted(kb), radius=1 + it // 3, width=1 + it // 4, bones=kb)
+        if loop:
+            _close_loop(poses, keys)
+    _write_keys(arm, sc, poses, keys, n)
+    return poses
 
 
 PART2FK = {"LowerTorso": "LowTorso", "UpperTorso": "UpTorso", "Head": "HEAD"}
