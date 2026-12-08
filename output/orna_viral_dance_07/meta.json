@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-08 08:12 WIB",
+  "created": "2026-12-08 08:21 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -48,14 +48,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.812,
+        "value": 0.815,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.557,
+        "value": 0.559,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
