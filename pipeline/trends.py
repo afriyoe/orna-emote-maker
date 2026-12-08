@@ -106,6 +106,31 @@ def sound_key(c: dict) -> str:
     return re.sub(r"\W+", "", (name + "|" + who).lower()) or c["id"]
 
 
+# ---------------------------------------------------------------- split-screen / grid videos
+def split_screen(video: Path, samples: int = 12) -> float:
+    """Collages (2x2 grids, side-by-side duets) have a sharp, fixed dividing line in the middle of the
+    frame for the whole video. Returns how much the strongest vertical edge near the centre stands out
+    (normal videos ~1.5-4, grids/duets ~6+). Horizontal lines are ignored: floors/walls make them too."""
+    cap = cv2.VideoCapture(str(video))
+    n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    cols = []
+    for i in np.linspace(n * 0.1, n * 0.9, samples).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i)); ok, img = cap.read()
+        if not ok:
+            continue
+        g = cv2.cvtColor(cv2.resize(img, (270, 480)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        cols.append(np.abs(np.diff(g, axis=1)).mean(0))
+    cap.release()
+    if not cols:
+        return 0.0
+    P = np.median(np.array(cols), axis=0)
+    L = len(P)
+    return float(P[int(L * 0.42):int(L * 0.58)].max() / (np.median(P) + 1e-6))
+
+
+SPLIT_LIMIT = 5.0
+
+
 # ---------------------------------------------------------------- body check
 def body_check(video: Path, det, samples: int = 12) -> dict:
     """How clearly is the best-visible person shown? paha = head to thighs, kaki = down to the feet."""
@@ -182,8 +207,17 @@ def save_cover(c: dict, video: Path | None) -> str:
 
 
 # ---------------------------------------------------------------- main
+def blocked_ids() -> set:
+    """Videos removed by hand from the trend list (trends/ditolak.json) never come back."""
+    f = TRENDS / "ditolak.json"
+    try:
+        return {str(x.get("id")) for x in json.loads(f.read_text(encoding="utf-8")).get("items", [])}
+    except Exception:
+        return set()
+
+
 def recent_history(days: int) -> tuple[set, set]:
-    seen_ids, seen_sounds = set(), set()
+    seen_ids, seen_sounds = blocked_ids(), set()
     today = dt.datetime.now(WIB).date()
     for f in sorted(TRENDS.glob("20??-??-??.json")):
         try:
@@ -245,6 +279,10 @@ def main(argv=None) -> int:
                 vid = download(c["url"], Path(td) / f"{c['id']}.mp4")
                 if vid is None:
                     rejected.append({"url": c["url"], "alasan": "gagal download"}); continue
+                sp = split_screen(vid)
+                if sp >= SPLIT_LIMIT:
+                    rejected.append({"url": c["url"], "alasan": f"video kolase/layar terbagi (grid {sp:.1f})"})
+                    vid.unlink(missing_ok=True); continue
                 chk = body_check(vid, det)
                 if not chk["ok"]:
                     rejected.append({"url": c["url"], "alasan": chk["alasan"]}); vid.unlink(missing_ok=True); continue
