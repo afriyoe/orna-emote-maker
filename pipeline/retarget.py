@@ -760,7 +760,9 @@ class Retargeter:
                     if not arm_hits(S, Ru, Rf, Rh2, Rlow):
                         Rh, hits = Rh2, set(); break
             if hits:
-                for Q in self._arm_candidates(side, not behind):
+                cands = ([q.to_matrix() for q in _ranked_cands(side, not behind, Rc.to_3x3(), Ru, Rf)]
+                         if DEPTH_FIRST else self._arm_candidates(side, not behind))
+                for Q in cands:
                     Q = _untwisted(Q, Ru, side)
                     if not arm_hits(S, Q @ Ru, Q @ Rf, Q @ Rh, Rlow):
                         Ru, Rf, Rh = Q @ Ru, Q @ Rf, Q @ Rh

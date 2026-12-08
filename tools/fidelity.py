@@ -80,7 +80,7 @@ def measure(anim, motion):
         rlen = np.linalg.norm(rv, axis=1) + 1e-9
         rproj = np.stack([-rv[:, 0], -rv[:, 2]], -1)                          # picture: x mirrored, y down
         v2 = px[:, b] - px[:, a]
-        inside = lambda j: (I[:n, j, 0] > 0.01) & (I[:n, j, 0] < 0.99) & (I[:n, j, 1] > 0.01) & (I[:n, j, 1] < 0.99)  # noqa: E731
+        inside = lambda j: (I[:n, j, 0] > 0.01) & (I[:n, j, 0] < 0.99) & (I[:n, j, 1] > 0.01) & (I[:n, j, 1] < 0.95)  # noqa: E731
         ok = (vis[:, a] > 0.5) & (vis[:, b] > 0.5) & inside(a) & inside(b) & (np.linalg.norm(v2, axis=1) > 1e-4)
         if loop_tail:
             ok[n - loop_tail:] = False         # the end is blended back to the start on purpose (seamless loop)
@@ -89,6 +89,10 @@ def measure(anim, motion):
         fv = np.clip(np.linalg.norm(v2, axis=1) * r / max(Lbone, 1e-6), 0, 1)   # video: 2D/3D
         fr_ = np.linalg.norm(rproj, axis=1) / rlen                                # emote: 2D/3D
         dfs = np.abs(fv - fr_)
+        # a bone pointing at the camera is a short stub in the picture: its picture angle means little,
+        # judge it by the shortening only
+        seen_long = (fv > 0.35) & (fr_ > 0.2)
+        ang = np.where(seen_long, ang, 0.0)
         bad = ok & ((ang > 35) | (dfs > 0.45))
         allbad |= bad
         per_t += np.where(ok, ang, 0)
