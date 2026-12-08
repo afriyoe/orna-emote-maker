@@ -1,5 +1,7 @@
 # Laporan emote: orna_viral_dance_07
 
+**Revisi terakhir (2026-12-09 06:25 WIB):** detik 1.0-2.0 dibuat ulang (varian badan_lembut), frame bermasalah 0.7% -> 2.5%. Bagian lain tidak diubah.
+
 **Status: SIAP UPLOAD ✅**
 
 ![preview](preview.gif)

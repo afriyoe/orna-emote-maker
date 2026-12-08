@@ -152,5 +152,47 @@
       "seconds": 9.467
     },
     "blender": "5.2.1 LTS"
+  },
+  "riwayat_revisi": [
+    {
+      "detik": [
+        1.0,
+        2.0
+      ],
+      "frame": [
+        30,
+        60
+      ],
+      "dipilih": "badan_lembut",
+      "frame_bermasalah_sebelum": 0.7,
+      "frame_bermasalah_sesudah": 2.5,
+      "varian": {
+        "halus": 3.5,
+        "asli": 3.2,
+        "halus_kuat": 3.5,
+        "badan_lembut": 2.5
+      },
+      "waktu": "2026-12-09 06:25 WIB"
+    }
+  ],
+  "revisi_terakhir": {
+    "detik": [
+      1.0,
+      2.0
+    ],
+    "frame": [
+      30,
+      60
+    ],
+    "dipilih": "badan_lembut",
+    "frame_bermasalah_sebelum": 0.7,
+    "frame_bermasalah_sesudah": 2.5,
+    "varian": {
+      "halus": 3.5,
+      "asli": 3.2,
+      "halus_kuat": 3.5,
+      "badan_lembut": 2.5
+    },
+    "waktu": "2026-12-09 06:25 WIB"
   }
 }
