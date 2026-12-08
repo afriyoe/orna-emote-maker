@@ -50,7 +50,7 @@ end
 pcall(function() StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false) end)
 
 -- Di HP/tablet: kunci layar ke portrait (9:16) supaya langsung pas untuk TikTok/Reels
-local isMobile = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+local isMobile = UserInputService.TouchEnabled
 if isMobile and Config.MOBILE_PORTRAIT ~= false then
 	pcall(function() Players.LocalPlayer.PlayerGui.ScreenOrientation = Enum.ScreenOrientation.Portrait end)
 end
@@ -1024,6 +1024,48 @@ startClock = os.clock()
 danceClock = os.clock()
 
 local outfitIdx = 0
+
+local function templateFor(s, si, idx)
+	local list = s.templates
+	return accountMode and list[(idx - 1) % #list + 1] or list[(idx + si - 2) % #list + 1]
+end
+
+local revealRig, prepareNext
+-- buat avatar lebih dulu lalu sembunyikan jauh di bawah; saat ganti pakaian cukup dipindah ke tempatnya
+local function hideRig(rig)
+	if not rig then return nil end
+	rig:SetAttribute("ShowCF", rig:GetPivot())
+	rig:PivotTo(rig:GetPivot() + HIDE)
+	return rig
+end
+
+revealRig = function(rig)
+	if not rig then return nil end
+	local cf = rig:GetAttribute("ShowCF")
+	if cf then rig:PivotTo(cf) end
+	-- samakan lagi posisi gerakan tarian dengan penari lain
+	local hum = rig:FindFirstChildOfClass("Humanoid")
+	local animator = hum and hum:FindFirstChildOfClass("Animator")
+	if animator then
+		for _, tr in ipairs(animator:GetPlayingAnimationTracks()) do
+			local len = tr.Length > 0 and tr.Length or 1
+			tr.TimePosition = (os.clock() - danceClock) % len
+		end
+	end
+	return rig
+end
+
+prepareNext = function(s, si, idx)
+	if s.prepared then
+		if s.prepared.model then s.prepared.model:Destroy() end
+		if s.prepared.refl then s.prepared.refl:Destroy() end
+	end
+	local tpl = templateFor(s, si, idx)
+	s.prepared = { idx = idx, model = hideRig(placeRig(tpl, s, false)) }
+	RunService.Heartbeat:Wait()
+	s.prepared.refl = hideRig(placeRig(tpl, s, true))
+end
+
 local function switchAll(withFx)
 	outfitIdx += 1
 	-- penari yang benar-benar ganti outfit (punya >1 outfit); yang cuma 1 outfit tidak diberi efek
@@ -1050,14 +1092,30 @@ local function switchAll(withFx)
 	for si, s in ipairs(slots) do
 		local list = s.templates
 		if #list > 0 and changing[si] then
-			local tpl = accountMode and list[(outfitIdx - 1) % #list + 1] or list[(outfitIdx + si - 2) % #list + 1]
-			local newModel = placeRig(tpl, s, false)
-			local newRefl = placeRig(tpl, s, true)
+			local newModel, newRefl
+			if s.prepared and s.prepared.idx == outfitIdx then
+				-- avatar pakaian berikutnya sudah disiapkan diam-diam: tinggal ditukar (tanpa tersendat)
+				newModel, newRefl = revealRig(s.prepared.model), revealRig(s.prepared.refl)
+				s.prepared = nil
+			else
+				local tpl = templateFor(s, si, outfitIdx)
+				newModel = placeRig(tpl, s, false)
+				newRefl = placeRig(tpl, s, true)
+			end
 			if s.model then s.model:Destroy() end
 			if s.refl then s.refl:Destroy() end
 			s.model, s.refl = newModel, newRefl
 		end
 	end
+	-- siapkan pakaian berikutnya, satu penari per frame supaya HP tidak tersendat
+	task.spawn(function()
+		for si, s in ipairs(slots) do
+			if #s.templates > 1 and changing[si] then
+				RunService.Heartbeat:Wait()
+				prepareNext(s, si, outfitIdx + 1)
+			end
+		end
+	end)
 end
 
 switchAll(true)

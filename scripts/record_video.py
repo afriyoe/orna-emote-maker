@@ -264,6 +264,8 @@ def record_via_api(job, duration, raw_path):
     if "NO_ROBLOX" in info:
         raise KnownError("Aplikasi Roblox belum terpasang di HP VSPhone. Pasang & login Roblox dulu, lalu Coba lagi.")
     check_cancel()
+    # kunci layar HP ke portrait (video story 9:16 penuh, bukan potongan dari layar landscape)
+    phone_cmd("settings put system accelerometer_rotation 0; settings put system user_rotation 0; wm size 720x1280")
     phone_cmd(f"am force-stop {ROBLOX_PKG}; input keyevent KEYCODE_WAKEUP; rm -f /sdcard/orna.mp4 /sdcard/orna.done /sdcard/orna.log; "
               f"am start -a android.intent.action.VIEW -d '{deeplink(job)}' {ROBLOX_PKG}")
     print("launchData:", launch_data(job), flush=True)
@@ -271,6 +273,8 @@ def record_via_api(job, duration, raw_path):
     wait_checking(LOAD_WAIT)
     focus = phone_cmd("dumpsys window | grep -m1 mCurrentFocus")
     print("Fokus layar:", focus, flush=True)
+    rot = phone_cmd("dumpsys input | grep -m1 -i SurfaceOrientation; dumpsys display | grep -m1 -o 'mOverrideDisplayInfo=[^,]*,[^,]*' ")
+    print("Orientasi layar:", rot.replace("\n", " | "), flush=True)
     if ROBLOX_PKG not in focus:
         raise KnownError("Roblox tidak terbuka di HP (mungkin minta login ulang / update). "
                          "Buka HP di VSPhone, cek Roblox, lalu Coba lagi.")
@@ -316,6 +320,12 @@ def record_via_api(job, duration, raw_path):
         data = download_asset(assets[0]["url"])
         raw_path.write_bytes(data)
         print(f"Rekaman diunduh: {len(data)/1e6:.1f} MB", flush=True)
+        try:
+            wh = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height",
+                                 "-of", "csv=p=0", str(raw_path)], capture_output=True, text=True).stdout.strip()
+            print("Ukuran rekaman HP:", wh, "(portrait)" if wh and int(wh.split(",")[1]) > int(wh.split(",")[0]) else "(LANDSCAPE!)", flush=True)
+        except Exception as e:
+            print("cek ukuran gagal:", e, flush=True)
     finally:
         try:
             gh_api("DELETE", f"{api}/releases/{rel['id']}")

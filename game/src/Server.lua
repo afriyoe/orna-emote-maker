@@ -11,6 +11,10 @@ local InsertService = game:GetService("InsertService")
 
 local Config = require(script:WaitForChild("Config"))
 local Locations = require(script:WaitForChild("Locations"))
+-- layar HP selalu portrait (video story 9:16), diatur sebelum pemain masuk
+if Config.MOBILE_PORTRAIT ~= false then
+	pcall(function() game:GetService("StarterGui").ScreenOrientation = Enum.ScreenOrientation.Portrait end)
+end
 pcall(Locations.init)
 
 -- posisi panggung (sama dengan perhitungan di client)
