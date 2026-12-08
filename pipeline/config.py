@@ -33,7 +33,7 @@ class Settings:
     mulai: str | float = "auto"
     durasi: float = 9.5
     loop: bool = True
-    geser_badan: float = 0.3
+    geser_badan: float = 0.6
     kedalaman: float = 0.55
 
     def validated(self) -> "Settings":

@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Matrix, Quaternion, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from config import ARMATURE_NAME, FPS  # noqa: E402
@@ -198,7 +198,9 @@ class Retargeter:
             y1 = (E - Sp).normalized()
         y2 = (W_ - E).normalized()
         x1 = self._roll_axis(f"ua{side}", y1, chest_x, Rc)
-        x2 = self._roll_axis(f"la{side}", y2, chest_x, Rc)
+        # the forearm bends as one piece with the upper arm (no twist at the elbow = no "broken arm")
+        x2 = y1.rotation_difference(y2).to_matrix() @ x1
+        x2 = (x2 - y2 * x2.dot(y2)).normalized()
         return y1, y2, x1, x2
 
     def _peek_roll(self, key, y, chest_x, Rc):
@@ -339,18 +341,48 @@ def _solve(arm, W, rootx, depthf, keys, loop: bool):
     for k, i in enumerate(keys):
         rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
         poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
-    if loop and len(poses) > 4:
-        # bone twist can drift during turns: blend the last ~0.45 s back to the first pose
-        n = max(2, min(len(poses) // 4, int(round(0.45 * FPS / max(1, keys[1] - keys[0])))))
-        first = poses[0]
-        for k in range(n):
-            u = (k + 1) / n; u = u * u * (3 - 2 * u)
-            pz = poses[len(poses) - n + k]
-            for b in FK:
-                q = pz[b].to_quaternion().slerp(first[b].to_quaternion(), u)
-                loc = pz[b].translation.lerp(first[b].translation, u)
-                pz[b] = Matrix.Translation(loc) @ q.to_matrix().to_4x4()
+    if loop:
+        _close_loop(poses, keys)
     return poses
+
+
+def _close_loop(poses, keys):
+    """Bone twist can drift during turns: blend the last ~0.45 s back to the first pose (seamless loop)."""
+    if len(poses) <= 4:
+        return
+    n = max(2, min(len(poses) // 4, int(round(0.45 * FPS / max(1, keys[1] - keys[0])))))
+    first = poses[0]
+    for k in range(n):
+        u = (k + 1) / n; u = u * u * (3 - 2 * u)
+        pz = poses[len(poses) - n + k]
+        for b in FK:
+            q = pz[b].to_quaternion().slerp(first[b].to_quaternion(), u)
+            loc = pz[b].translation.lerp(first[b].translation, u)
+            pz[b] = Matrix.Translation(loc) @ q.to_matrix().to_4x4()
+
+
+def _soften_poses(poses, centers, radius: int, width: int):
+    """Local moving average of bone rotations (quaternions) / translations around the given keys."""
+    nk = len(poses); out = [dict(p) for p in poses]
+    mask = np.zeros(nk)
+    for c in centers:
+        lo, hi = max(0, c - radius), min(nk, c + radius + 1)
+        mask[lo:hi] = np.maximum(mask[lo:hi], 1 - np.abs(np.arange(lo, hi) - c) / (radius + 1))
+    for k in np.flatnonzero(mask > 0):
+        js = range(max(0, k - width), min(nk, k + width + 1))
+        for b in poses[k]:
+            q0 = poses[k][b].to_quaternion()
+            acc = np.zeros(4); loc = Vector((0, 0, 0))
+            for j in js:
+                q = poses[j][b].to_quaternion()
+                if q.dot(q0) < 0:
+                    q = -q
+                acc += np.array(q[:]); loc += poses[j][b].translation
+            qa = Quaternion(acc / (np.linalg.norm(acc) + 1e-12)); loc /= len(js)
+            qm = q0.slerp(qa, float(mask[k]))
+            lm = poses[k][b].translation.lerp(loc, float(mask[k]))
+            out[k][b] = Matrix.Translation(lm) @ qm.to_matrix().to_4x4()
+    return out
 
 
 def _write_keys(arm, sc, poses, keys, n):
@@ -425,21 +457,23 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         keys.append(n - 1)
     arm, sc = _load_rig(rig, action_name)
     softened = 0
-    MAX_IT = 16
+    # Speed limit (Roblox: < 1 stud per frame). Smooth the *solved rig motion* around the fast frames:
+    # low-pass on the output always converges (smoothing the input could create new spikes in the IK).
+    poses = _solve(arm, W, rootx, depthf, keys, loop)
+    karr = np.array(keys)
+    MAX_IT = 24
     for it in range(MAX_IT + 1):
-        poses = _solve(arm, W, rootx, depthf, keys, loop)
         _write_keys(arm, sc, poses, keys, n)
         sp = _part_speeds(arm, sc)
         fast = np.flatnonzero(sp >= SPEED_LIMIT)
-        if not len(fast) or it == MAX_IT:          # the last pass is always solved and written
+        if not len(fast) or it == MAX_IT:
             break
         softened += 1
-        w = min(21, 7 + 2 * (it // 2) * 2)
-        local = _rotz_frames(W, -yaw)          # pose relative to the body's facing direction
-        local = _soften(local, fast, radius=5 + it, width=w)
-        yaw = _soften(yaw, fast, radius=5 + it, width=w)
-        W = _rotz_frames(local, yaw)
-        rootx = _soften(rootx, fast, radius=5 + it, width=w)
+        kfast = sorted({int(np.argmin(np.abs(karr - (f + 1)))) for f in fast} |
+                       {int(np.argmin(np.abs(karr - f))) for f in fast})
+        poses = _soften_poses(poses, kfast, radius=2 + it // 3, width=1 + it // 4)
+        if loop:
+            _close_loop(poses, keys)
     return arm, sc, softened
 
 

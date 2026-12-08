@@ -89,34 +89,115 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
 LEGS = {"L": (23, 25, 27, 29, 31), "R": (24, 26, 28, 30, 32)}
 
 
-def legs_from_view(W: np.ndarray, I: np.ndarray) -> dict:
-    """Legs that are out of the video frame (or hidden) are only guessed by MediaPipe and look broken.
-    Blend them towards a natural standing leg under the hip, by how clearly knee/ankle are seen."""
+def _ik_knee(hip, foot, L1, L2, pole):
+    """2-bone leg: knee position for hip->foot with thigh L1, shin L2, bending towards `pole`."""
+    v = foot - hip; d = np.linalg.norm(v, axis=1, keepdims=True)
+    d = np.clip(d, abs(L1 - L2) + 1e-3, L1 + L2 - 1e-3)
+    u = v / (np.linalg.norm(v, axis=1, keepdims=True) + 1e-9)
+    a = (L1 ** 2 - L2 ** 2 + d ** 2) / (2 * d)
+    h = np.sqrt(np.maximum(L1 ** 2 - a ** 2, 0))
+    p = pole - u * np.sum(pole * u, axis=1, keepdims=True)
+    p /= np.linalg.norm(p, axis=1, keepdims=True) + 1e-9
+    return hip + u * a + p * h, hip + u * d
+
+
+def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) -> dict:
+    """Legs that are out of the video frame (video cut at the thighs) are only guessed by MediaPipe.
+    Rebuild them so they still *move*: feet stay planted and step after the body (weight shifts),
+    knees bend when the hips go down (bounce, from the hip height in the video), thighs follow the
+    video while they are visible. Blended with the tracked legs by how clearly knee/ankle are seen."""
     n = len(W); up = np.array([0, 0, 1.0]); info = {}
     def seen(k):
         y, v = I[:, k, 1], I[:, k, 3]
         inside = np.clip((1.0 - y) / 0.05, 0, 1)        # fades out at the bottom edge of the video
         return inside * np.clip((v - 0.05) / 0.2, 0, 1)  # visibility only matters when very low (baggy pants!)
+    def smooth(x, k):
+        if len(x) < 3:
+            return x
+        k = max(1, min(k, (len(x) - 1) // 2))
+        xp = np.pad(x, [(k, k)] + [(0, 0)] * (x.ndim - 1), mode="edge")
+        ker = np.ones(2 * k + 1) / (2 * k + 1)
+        return np.apply_along_axis(lambda c: np.convolve(c, ker, mode="valid"), 0, xp)
+    # metres per pixel from the torso (as in anchor_limbs)
+    px = np.stack([I[..., 0] * Wd, I[..., 1] * Hd], axis=-1)
+    L3 = lambda a, b: np.linalg.norm(W[:, a] - W[:, b], axis=-1)
+    L2p = lambda a, b: np.linalg.norm(px[:, a] - px[:, b], axis=-1)
+    mpp = np.median((L3(11, 23) + L3(12, 24) + L3(11, 12)) / np.maximum(L2p(11, 23) + L2p(12, 24) + L2p(11, 12), 1.0))
+    hip_px = (px[:, 23] + px[:, 24]) / 2
+    # vertical bounce of the hips in the video (metres, up = +), standing = high percentile
+    hz = smooth(-(hip_px[:, 1] - np.median(hip_px[:, 1])) * mpp, 2)
+    drop = np.clip(np.percentile(hz, 90) - hz, 0, None)
+    # sideways travel of the hips (same direction/scale as the rig's root motion)
+    hx = smooth(-(hip_px[:, 0] - np.median(hip_px[:, 0])) * mpp * sway, 2)
+    hipv = W[:, 24] - W[:, 23]
+    hw = np.linalg.norm(hipv, axis=1, keepdims=True) + 1e-9
+    side_ax = hipv / hw
+    f = np.cross(up, hipv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
     for side, (hp, kn, an, he, to) in LEGS.items():
         conf = np.minimum(seen(kn), np.maximum(seen(an), 0.3 * seen(kn)))   # feet out of frame = guessed legs
-        k = 15; cp = np.pad(conf, k, mode="edge")
-        conf = np.convolve(cp, np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+        conf = smooth(conf, 15)
         info[side] = round(float(conf.mean()), 2)
         if conf.min() > 0.95:
             continue
-        L1 = np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1))
-        L2 = np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1))
-        hipv = W[:, 24] - W[:, 23]
-        f = np.cross(up, hipv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
-        out = (1 if side == "R" else -1) * hipv / (np.linalg.norm(hipv, axis=1, keepdims=True) + 1e-9)
-        knee = W[:, hp] + (-up * L1 + out * 0.02 + f * 0.02)
-        ank = knee + (-up * L2 + out * 0.01)
-        heel = ank - f * 0.05 - up * 0.05
-        toe = ank + f * 0.15 - up * 0.07
+        L1 = float(np.median(L3(hp, kn))); L2 = float(np.median(L3(kn, an)))
+        sgn = 1 if side == "R" else -1
+        # planted feet: the foot follows the hip with a lag (steps after the body), never more than a step
+        hip_w = np.stack([hx, np.zeros(n), np.zeros(n)], 1)            # hip position in "world" (sideways)
+        foot_w = smooth(hip_w, 10)                                       # ~0.35 s lag = weight shift / step
+        rel = foot_w - hip_w
+        rel = np.clip(rel, -0.18, 0.18)
+        stance = sgn * 0.12 * hw[:, 0]                                   # feet slightly wider than the hips
+        leg = L1 + L2
+        foot = (W[:, hp] + side_ax * stance[:, None]
+                + np.stack([rel[:, 0], np.zeros(n), np.zeros(n)], 1)
+                + f * 0.03 - up * (leg * 0.985 - drop[:, None]))
+        foot[:, 2] = np.minimum(foot[:, 2], W[:, hp, 2] - 0.35 * leg)   # never fold completely
+        pole = f + side_ax * sgn * 0.25                                  # knees forward, a little outward
+        knee, ank = _ik_knee(W[:, hp], foot, L1, L2, pole)
+        # thighs: follow the video while the knee is visible
+        ks = smooth(seen(kn), 6)[:, None]
+        tk = W[:, kn] - W[:, hp]; tk /= np.linalg.norm(tk, axis=1, keepdims=True) + 1e-9
+        knee_vid = W[:, hp] + tk * L1
+        knee2 = knee * (1 - ks * 0.7) + knee_vid * (ks * 0.7)
+        sh = ank - knee2; sh /= np.linalg.norm(sh, axis=1, keepdims=True) + 1e-9
+        ank2 = knee2 + sh * L2
+        heel = ank2 - f * 0.05 - up * 0.05
+        toe = ank2 + f * 0.15 - up * 0.07
         w = (1 - conf)[:, None]
-        for idx, target in ((kn, knee), (an, ank), (he, heel), (to, toe)):
+        for idx, target in ((kn, knee2), (an, ank2), (he, heel), (to, toe)):
             W[:, idx] = W[:, idx] * (1 - w) + target * w
+    info["naik_turun_cm"] = round(float(drop.std() * 100), 1)
+    # Roblox legs are short for the body: exaggerate the bounce a little so it reads like the video
+    legs_len = float(np.median(L3(23, 25) + L3(25, 27)))
+    bounce_legs(W, np.minimum(drop * 2.0, 0.3 * legs_len))
     return info
+
+
+def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
+    """Make the body go up and down like in the video: MediaPipe's 3D is hip-centred, so the hip height
+    is lost. Re-solve both legs so the hips sit `drop` lower than standing, feet keep their horizontal
+    place, a lifted foot stays lifted, and the knees bend towards where they were."""
+    up = np.array([0, 0, 1.0])
+    rel = {s: W[:, LEGS[s][2]] - W[:, LEGS[s][0]] for s in LEGS}
+    support = np.minimum(rel["L"][:, 2], rel["R"][:, 2])
+    for side, (hp, kn, an, he, to) in LEGS.items():
+        L1 = float(np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1)))
+        L2 = float(np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1)))
+        H = 0.97 * (L1 + L2)
+        lift = rel[side][:, 2] - support                       # 0 for the standing foot
+        tz = -(H - drop) + lift
+        hor = rel[side].copy(); hor[:, 2] = 0
+        maxh = np.sqrt(np.maximum((0.995 * (L1 + L2)) ** 2 - tz ** 2, 0))
+        hn = np.linalg.norm(hor, axis=1)
+        hor *= (np.minimum(hn, maxh) / np.maximum(hn, 1e-9))[:, None]
+        ank = W[:, hp] + hor + up * tz[:, None]
+        mid = (W[:, hp] + W[:, an]) / 2
+        pole = W[:, kn] - mid
+        knee, ank = _ik_knee(W[:, hp], ank, L1, L2, pole + np.array([0, 1e-3, 0]))
+        delta = ank - W[:, an]
+        W[:, kn] = knee
+        for idx in (an, he, to):
+            W[:, idx] = W[:, idx] + delta
 
 
 def fix_flips(W: np.ndarray, I: np.ndarray) -> int:
@@ -284,7 +365,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
     anchor_limbs(W, I, Wd, Hd)
-    legs_seen = legs_from_view(W, I)
+    legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
     turns = repair_turns(W, depthf, st.kedalaman)
 

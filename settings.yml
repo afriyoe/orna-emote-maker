@@ -22,8 +22,8 @@ durasi: 9.5
 loop: true
 
 # Seberapa banyak geser badan kiri-kanan dari video ikut terbawa.
-# 0 = diam di tempat, 1 = penuh seperti di video. Untuk emote disarankan 0.3.
-geser_badan: 0.3
+# 0 = diam di tempat, 1 = penuh seperti di video. Untuk emote disarankan 0.6.
+geser_badan: 0.6
 
 # Seberapa kuat gerakan maju-mundur (ke arah kamera) ikut terbawa.
 # Perkiraan kedalaman dari 1 kamera kurang akurat, jadi diredam. 0.55 disarankan.
