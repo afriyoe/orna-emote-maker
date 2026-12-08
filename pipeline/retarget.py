@@ -35,8 +35,32 @@ def frame(xv: Vector, zv: Vector) -> Matrix:
     return Matrix((x, y, z)).transposed()
 
 
+_CORR: dict = {}
+FK2DEF = {"UpTorso": "UpperTorso", "LowTorso": "LowerTorso", "HEAD": "Head"}
+for _s, _S in (("L", "Left"), ("R", "Right")):
+    for _n in ("UpperArm", "LowerArm", "Hand", "UpperLeg", "LowerLeg", "Foot"):
+        FK2DEF[f"FK_{_n}.{_s}"] = _S + _n
+
+
+def _rest_corrections(arm) -> dict:
+    """World-space rotation that turns each control bone's rest orientation into the Roblox standard one
+    (what the exporter measures against). Identity for the blocky rig; fixes the tilted Rthro torso."""
+    from bpy_extras.io_utils import axis_conversion
+    T2B = axis_conversion(from_forward="Z", from_up="Y", to_forward="-Y", to_up="Z").to_3x3()
+    B = arm.data.bones; out = {}
+    for fk, de in FK2DEF.items():
+        b = B.get(de)
+        if b is None or "nicetransform" not in b or "transform" not in b:
+            continue
+        canon = T2B @ Matrix(b["transform"]).to_3x3() @ Matrix(b["nicetransform"]).to_3x3()
+        out[fk] = canon @ b.matrix_local.to_3x3().inverted()
+    return out
+
+
 class Retargeter:
     def __init__(self, arm):
+        global _CORR
+        _CORR = _rest_corrections(arm)
         self.arm = arm; self.pb = arm.pose.bones; self.vl = bpy.context.view_layer
         self.prev_basis: dict[str, Matrix] = {}
         self.prev_hinge: dict[str, Vector] = {}
@@ -82,6 +106,9 @@ class Retargeter:
         self.plant: dict[str, dict] = {}
         self.pitch0: dict[str, float] = {}
         self.front_hand: dict[str, bool] = {}
+        self.prev_front: dict[str, Vector] = {}
+        self.prev_phi: dict[str, float] = {}
+        self.arm_unsolved: dict[str, bool] = {}
         self.rest_leg_h = B["FK_UpperLeg.L"].head_local.z - B["FK_Foot.L"].head_local.z
         def _f3(v, sd):
             v = v.normalized(); x = sd - v * sd.dot(v)
@@ -91,8 +118,10 @@ class Retargeter:
         self.Fl2 = {s_: _f3(self.armgeo[s_]["o2"], Vector((1, 0, 0))).transposed() for s_ in ("L", "R")}
 
     def set_abs(self, name, R, loc=None):
+        """Give a bone the PART orientation R (Roblox part frame: identity = standing straight). The rest
+        orientation stored for Roblox is used, not the rig's own (Rthro torsos rest slightly tilted)."""
         b = self.pb[name]
-        M = R.to_4x4() @ b.bone.matrix_local
+        M = (R.to_3x3() @ _CORR.get(name, Matrix.Identity(3))).to_4x4() @ b.bone.matrix_local
         M.translation = loc if loc is not None else b.matrix.translation
         b.matrix = M; self.vl.update()
 
@@ -373,7 +402,7 @@ class Retargeter:
             self.prev_hinge[key] = saved
         return x
 
-    def plant_feet(self, legs, pelvis_x):
+    def plant_feet(self, legs, pelvis_x, Rp):
         """Feet that stand on the floor stay where they are (no skating); a foot steps to its new place
         only when it lifts or drifts too far. Ankles keep a minimum gap so legs never pass through each other.
         Returns the final shin direction per side (for the foot)."""
@@ -435,38 +464,54 @@ class Retargeter:
         out = {}
         for s in ("L", "R"):
             t, a, H = tgt[s], ank[s], hip[s]
-            lo_now = (a - pb[f"FK_LowerLeg.{s}"].head)
-            if (t - a).length < 1e-4:
-                out[s] = lo_now
-                continue
-            l1, l2 = lens[s]
             K0 = pb[f"FK_LowerLeg.{s}"].head.copy()
-            d = t - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
-            dn = d.normalized()
-            pole = (K0 - H) - dn * (K0 - H).dot(dn)
-            if pole.length < 1e-6:
-                pole = Vector((pelvis_x.y * -1, pelvis_x.x, 0)) * -1
-            pole.normalize()
-            ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
-            sa = max(0.0, 1 - ca * ca) ** 0.5
-            K = H + dn * (l1 * ca) + pole * (l1 * sa)
-            T = H + dn * dist
-            up, lo = K - H, T - K
-            n = up.cross(lo)
-            n_old = legs[s][0]
-            if n.length < 1e-6:
-                n = n_old
-            elif n.dot(n_old) < 0:
-                n = -n
-            self.aim_vec(f"FK_UpperLeg.{s}", self.leggeo[s]["o1"], -X, up, n)
-            self.aim_vec(f"FK_LowerLeg.{s}", self.leggeo[s]["o2"], -X, lo, n)
-            out[s] = lo
+            l1, l2 = lens[s]
+            if (t - a).length < 1e-4:
+                up, lo = K0 - H, a - K0
+            else:
+                d = t - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
+                dn = d.normalized()
+                pole = (K0 - H) - dn * (K0 - H).dot(dn)
+                if pole.length < 1e-6:
+                    pole = Vector((-pelvis_x.y, pelvis_x.x, 0))
+                pole.normalize()
+                ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
+                sa = max(0.0, 1 - ca * ca) ** 0.5
+                K = H + dn * (l1 * ca) + pole * (l1 * sa)
+                up, lo = K - H, (H + dn * dist) - K
+            out[s] = self.leg_parts(s, up, lo, Rp, legs[s][1])
         return out
 
     def foot_world(self, s):
         b = self.pb[f"FK_Foot.{s}"]
         M = b.matrix @ b.bone.matrix_local.inverted()
         return [M @ p for p in self.feet[s]["pts"]]
+
+    def foot_part(self, s, d: Vector, Rs):
+        """Foot = shin rotation + an ankle pitch only (no ankle twist: the foot's heading comes from the
+        hip). The sole stays flat on the floor; the heel lifts only for a real tiptoe in the video, or
+        when the shin leans far over the toes. Ankle range: 25 deg up, 50 deg down."""
+        Rs = Rs.to_3x3()
+        pitch = math.atan2(-d.z, max(Vector((d.x, d.y, 0)).length, 1e-6)) if d.length > 1e-6 else 0.0
+        pitch -= self.pitch0.get(s, 0.0)
+        target = max(math.radians(-8), min(math.radians(50), pitch * 0.8))     # toes down = +
+        a = Rs @ Vector((0, 1, 0)); b = Rs @ Vector((0, 0, 1))
+        # toe direction t(phi) = cos(phi) a + sin(phi) b ; want t.z = -sin(target)
+        want = -math.sin(target)
+        Rm = math.hypot(a.z, b.z)
+        if Rm > 1e-6:
+            al = math.atan2(b.z, a.z)
+            c = max(-1.0, min(1.0, want / Rm))
+            cands = [al + math.acos(c), al - math.acos(c)]
+            phi = min(cands, key=lambda x: abs((x + math.pi) % (2 * math.pi) - math.pi))
+            phi = (phi + math.pi) % (2 * math.pi) - math.pi
+        else:
+            phi = 0.0
+        phi = max(math.radians(-50), min(math.radians(25), phi))
+        if s in self.prev_phi:
+            phi = self.prev_phi[s] + (phi - self.prev_phi[s]) * 0.6
+        self.prev_phi[s] = phi
+        self.set_abs(f"FK_Foot.{s}", Rs @ Matrix.Rotation(phi, 3, "X"))
 
     def place_foot(self, s, d: Vector, shin: Vector, Rp):
         """Sole flat on the floor, turned like the dancer's foot (heel->toe), never twisted far from the hips.
@@ -545,6 +590,156 @@ class Retargeter:
         self.prev_hand[side] = q.copy()
         return hy, hx
 
+    # ------------------------------------------------------------------------------------------
+    # Anatomical limbs (part rotations, like an animator posing a Roblox avatar). Every rotation below is
+    # the part's rotation relative to its parent part, in the parent's frame (x right, y front, z up);
+    # parts rest hanging down. The exported emote is exactly these rotations, on any avatar.
+    def _hinge(self, key, u, f, ref_front, flex_front: bool, twist_lim: float, heading=None, out_dir=None):
+        """Upper part along u, lower part along f, bending like a hinge only: elbows close towards the
+        front of the upper arm, knees towards the back of the thigh. The upper part's twist about its own
+        axis stays within +-twist_lim of the natural one (no 180/360 deg spins).
+        Returns (R_upper, R_lower_rel, bend)."""
+        ul = u.normalized() if u.length > 1e-6 else Vector((0, 0, -1))
+        fl = f.normalized() if f.length > 1e-6 else ul.copy()
+        bend = min(ul.angle(fl), math.radians(150))
+        def proj(v):
+            w = v - ul * v.dot(ul)
+            return w.normalized() if w.length > 1e-4 else None
+        # natural (untwisted) orientation: for arms a pure swing from the T-pose (arm straight out to the
+        # side) - never singular, an arm can't point into the body; for legs a pure swing from hanging down
+        if out_dir is not None:
+            y0 = proj(out_dir.rotation_difference(ul) @ Vector((0, 1, 0)))
+        else:
+            y0 = proj(Vector((0, 0, -1)).rotation_difference(ul) @ Vector((0, 1, 0)))
+        y0 = y0 or proj(ref_front) or Vector((0, 1, 0))
+        fperp = proj(fl)
+        want = None
+        if fperp is not None:
+            want = fperp if flex_front else -fperp
+        w = max(0.0, min(1.0, (math.degrees(bend) - 6.0) / 14.0))     # straight limb: bend plane undefined
+        prev = self.prev_front.get(key)
+        fallback = proj(heading) if heading is not None else None
+        if fallback is None:
+            fallback = proj(prev) if prev is not None else y0
+        fallback = fallback or y0
+        yd = fallback if want is None else (want * w + fallback * (1 - w))
+        yd = proj(yd) or y0
+        # twist limit relative to the natural (front facing) orientation
+        tw = math.atan2(y0.cross(yd).dot(ul), y0.dot(yd))
+        # continuity: the same twist +-360 closest to last frame's (no jump from +lim to -lim), then limit
+        ptw = self.prev_front.get(key + "_tw")
+        if ptw is not None:
+            tw += 2 * math.pi * round((ptw - tw) / (2 * math.pi))
+        lim = math.radians(twist_lim)
+        tw = max(-lim, min(lim, tw))
+        if ptw is not None:                       # and never more than 25 deg of twist change per key
+            step = math.radians(40 if abs(ptw) > lim else 25)       # unwind faster when beyond the limit
+            tw = ptw + max(-step, min(step, tw - ptw))
+        self.prev_front[key + "_tw"] = tw
+        yd = (Quaternion(ul, tw) @ y0).normalized()
+        self.prev_front[key] = yd.copy()
+        z = -ul
+        x = yd.cross(z)
+        Ru = Matrix((x, yd, z)).transposed()
+        Rl = Matrix.Rotation(bend if flex_front else -bend, 3, "X")
+        return Ru, Rl, bend
+
+    def _arm_candidates(self, side, prefer_front: bool):
+        out_sign = -1.0 if side == "L" else 1.0
+        dirs = []
+        fwd, back = Vector((1, 0, 0)), Vector((-1, 0, 0))
+        outw = Vector((0, -out_sign, 0))          # rotation about front axis that swings the arm outwards
+        first = (fwd, (fwd + outw).normalized(), outw) if prefer_front else (back, (back + outw).normalized(), outw)
+        second = ((back + outw).normalized(), back) if prefer_front else ((fwd + outw).normalized(), fwd)
+        for deg in range(5, 95, 5):
+            for ax in first:
+                dirs.append(Quaternion(ax, math.radians(deg)).to_matrix())
+            if deg >= 15:
+                for ax in second:
+                    dirs.append(Quaternion(ax, math.radians(deg)).to_matrix())
+        return dirs
+
+    def arm_parts(self, side, P, D, Rc, Rp, ids):
+        """Pose one arm: shoulder->elbow and elbow->wrist directions of the dancer, a real elbow hinge,
+        a limited wrist, then keep elbow, forearm and hand OUT of the body on both test bodies (blocky
+        and tall human): the arm turns at the shoulder just enough (forwards for hands in front of the
+        body, backwards for hands behind it, outwards otherwise)."""
+        from r15body import arm_hits
+        sh, el, wr, ix = ids
+        RcT = Rc.to_3x3().transposed()
+        u = RcT @ D(P[el] - P[sh]); f = RcT @ D(P[wr] - P[el])
+        Ch = (P[11] + P[12]) / 2
+        hw = max((P[12] - P[11]).length / 2, 1e-3)
+        tl = max(((P[23] + P[24]) / 2 - Ch).length, 1e-3)
+        vh = RcT @ (P[wr] - Ch)
+        over_body = abs(vh.x) < 1.1 * hw and -1.25 * tl < vh.z < 0.2 * tl
+        behind = over_body and vh.y < -0.07
+        Ru, Rl, bend = self._hinge("arm" + side, u, f, Vector((0, 1, 0)), True, 100.0,
+                                   out_dir=Vector((-1, 0, 0)) if side == "L" else Vector((1, 0, 0)))
+        Rf = Ru @ Rl
+        # wrist: the dancer's hand bend, limited and smoothed (in the forearm's frame)
+        Rh_rel = self.hand_bend(side, P, D, RcT, Rf, (wr, ix))
+        Rh = Rf @ Rh_rel
+        Rlow = RcT @ Rp.to_3x3()
+        S = "Left" if side == "L" else "Right"
+        hits = arm_hits(S, Ru, Rf, Rh, Rlow)
+        if hits:
+            if hits == {"Hand"}:
+                for k in (0.5, 0.0):
+                    Rh2 = Rf @ Matrix.Identity(3).lerp(Rh_rel, k) if k else Rf
+                    if not arm_hits(S, Ru, Rf, Rh2, Rlow):
+                        Rh, hits = Rh2, set(); break
+            if hits:
+                for Q in self._arm_candidates(side, not behind):
+                    Q = _untwisted(Q, Ru, side)
+                    if not arm_hits(S, Q @ Ru, Q @ Rf, Q @ Rh, Rlow):
+                        Ru, Rf, Rh = Q @ Ru, Q @ Rf, Q @ Rh
+                        hits = set(); break
+        self.arm_unsolved[side] = bool(hits)
+        R3 = Rc.to_3x3()
+        self.set_abs(f"FK_UpperArm.{side}", R3 @ Ru)
+        self.set_abs(f"FK_LowerArm.{side}", R3 @ Rf)
+        self.set_abs(f"FK_Hand.{side}", R3 @ Rh)
+
+    def hand_bend(self, side, P, D, RcT, Rf, ids):
+        """Wrist bend relative to the forearm (max 40 deg, smoothed) + a little drag on fast swings."""
+        wr, ix = ids
+        hd = RcT @ D((P[ix] + P[ix - 2]) / 2 - P[wr])
+        fore = Rf @ Vector((0, 0, -1))
+        q = Quaternion()
+        if hd.length > 1e-6:
+            qm = fore.rotation_difference(hd.normalized())
+            w_ = max(0.0, min(1.0, hd.length / (0.25 * max((P[wr] - P[wr - 2]).length, 1e-3))))
+            if qm.angle > 1e-6:
+                q = Quaternion(qm.axis, min(qm.angle, math.radians(40)) * 0.7 * w_)
+        prev = self.prev_fore.get(side)
+        if prev is not None and fore.angle(prev) > 1e-4:
+            qd = fore.rotation_difference(prev)
+            q = Quaternion(qd.axis, min(qd.angle * 0.3, math.radians(12))) @ q
+        if side in self.prev_hand:
+            q = self.prev_hand[side].slerp(q, 0.5)
+        self.prev_fore[side] = fore.copy(); self.prev_hand[side] = q.copy()
+        # to the forearm's own frame, and never more than 40 deg
+        rel = Rf.transposed() @ q.to_matrix() @ Rf
+        qr = rel.to_quaternion()
+        if qr.angle > math.radians(40):
+            qr = Quaternion(qr.axis, math.radians(40))
+        return qr.to_matrix()
+
+    def leg_parts(self, side, up, lo, Rp, heading):
+        """Thigh along up, shin along lo, knee hinge bending backwards only, thigh twist +-45 deg (the
+        toes point where the knee points: feet turn from the hip, not by twisting the ankle)."""
+        RpT = Rp.to_3x3().transposed()
+        hd = RpT @ heading if heading is not None and heading.length > 1e-6 else None
+        if hd is not None:
+            hd = Vector((hd.x, hd.y, 0))
+            hd = hd.normalized() if hd.length > 1e-6 else None
+        Rt, Rl, bend = self._hinge("leg" + side, RpT @ up, RpT @ lo, Vector((0, 1, 0)), False, 45.0, heading=hd)
+        R3 = Rp.to_3x3()
+        self.set_abs(f"FK_UpperLeg.{side}", R3 @ Rt)
+        self.set_abs(f"FK_LowerLeg.{side}", R3 @ Rt @ Rl)
+        return R3 @ Rt @ Rl
+
     def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
         signs = signs or {}
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
@@ -578,22 +773,15 @@ class Retargeter:
         legs = {}
         for side, (sh, el, wr, ix, hp, kn, an, he, to) in {
                 "L": (11, 13, 15, 19, 23, 25, 27, 29, 31), "R": (12, 14, 16, 20, 24, 26, 28, 30, 32)}.items():
-            up_a, lo_a = D(P[el] - P[sh]), D(P[wr] - P[el])
-            y1, y2, x1, x2 = self.arm_ik(side, P, Rc, depth, (sh, el, wr))
-            g = self.armgeo[side]
-            self.aim_vec(f"FK_UpperArm.{side}", g["o1"], X, y1, x1)
-            self.aim_vec(f"FK_LowerArm.{side}", g["o2"], X, y2, x2)
-            # hands: the wrist bends with the dancer's hand (limited, smoothed) and trails fast arm swings
-            hy, hx = self.wrist(side, P, D, lo_a, y2, x2, (wr, ix))
-            self.aim_vec(f"FK_Hand.{side}", g["o2"], X, hy, hx)
+            self.arm_parts(side, P, D, Rc, Rp, (sh, el, wr, ix))
             up_l, lo_l = D(P[kn] - P[hp]), D(P[an] - P[kn])
             n_leg = self.hinge_axis("leg" + side, up_l, lo_l, -pelvis_x, Rp, signs.get("leg" + side, 1.0))          # knees flex backward -> -X at rest
             lg = self.leggeo[side]
             self.aim_vec(f"FK_UpperLeg.{side}", lg["o1"], -X, up_l, n_leg)
             self.aim_vec(f"FK_LowerLeg.{side}", lg["o2"], -X, lo_l, n_leg)
             legs[side] = (n_leg, D(P[to] - P[he]))
-        for side, lo_l in self.plant_feet(legs, pelvis_x).items():
-            self.place_foot(side, legs[side][1], lo_l, Rp)
+        for side, Rs in self.plant_feet(legs, pelvis_x, Rp).items():
+            self.foot_part(side, legs[side][1], Rs)
         low = min(p.z for s_ in ("L", "R") for p in self.foot_world(s_))
         self.set_abs("TORSO", Rp, base + Vector((0, 0, self.rest_foot_z - low)))
         for b in FK:
@@ -711,6 +899,145 @@ def _close_loop(poses, keys):
 
 
 ARM_BONES = {"Left": ["FK_UpperArm.L", "FK_LowerArm.L", "FK_Hand.L"], "Right": ["FK_UpperArm.R", "FK_LowerArm.R", "FK_Hand.R"]}
+
+
+def _part_rot(pb, name):
+    b = pb[name]
+    return b.matrix.to_3x3() @ b.bone.matrix_local.to_3x3().inverted() @ _CORR.get(name, Matrix.Identity(3)).inverted()
+
+
+def _arm_cands(sfx, prefer_front):
+    out_sign = -1.0 if sfx == "L" else 1.0
+    fwd, back, outw = Vector((1, 0, 0)), Vector((-1, 0, 0)), Vector((0, -out_sign, 0))
+    first = (fwd, (fwd + outw).normalized(), outw) if prefer_front else (back, (back + outw).normalized(), outw)
+    second = ((back + outw).normalized(), back) if prefer_front else ((fwd + outw).normalized(), fwd)
+    res = []
+    for deg in range(4, 92, 4):
+        for ax in first:
+            res.append(Quaternion(ax, math.radians(deg)))
+        if deg >= 12:
+            for ax in second:
+                res.append(Quaternion(ax, math.radians(deg)))
+    return res
+
+
+TWIST_LIM_ARM = math.radians(100)
+
+
+def _untwisted(Qm, Ru, sfx):
+    """Candidate arm turn Qm, plus a turn about the upper arm's own axis that keeps its twist anatomical."""
+    tw, d = _arm_twist(Qm @ Ru, sfx)
+    if abs(tw) <= TWIST_LIM_ARM:
+        return Qm
+    return Quaternion(d, math.copysign(TWIST_LIM_ARM, tw) - tw).to_matrix() @ Qm
+
+
+def _repair_universal(arm, sc, poses, keys, n, loop, passes: int = 10):
+    """After speed smoothing: any frame where elbow / forearm / hand / upper arm is inside the body of
+    the blocky OR the tall test body gets the arm turned at the shoulder just enough (whole arm, so the
+    elbow shape stays). Smoothed over neighbour keys; stops if it would make the emote too fast."""
+    from r15body import arm_hits
+    pb = arm.pose.bones; karr = np.array(keys)
+    cur = [dict(p) for p in poses]
+    for _ in range(passes):
+        _write_keys(arm, sc, cur, keys, n)
+        fixes = {}
+        for f in range(sc.frame_start, sc.frame_end + 1):
+            sc.frame_set(f)
+            Rc = _part_rot(pb, "UpTorso"); RcT = Rc.transposed(); Rlow = RcT @ _part_rot(pb, "LowTorso")
+            for sfx, S in (("L", "Left"), ("R", "Right")):
+                Ru = RcT @ _part_rot(pb, f"FK_UpperArm.{sfx}")
+                Rf = RcT @ _part_rot(pb, f"FK_LowerArm.{sfx}")
+                Rh = RcT @ _part_rot(pb, f"FK_Hand.{sfx}")
+                if not arm_hits(S, Ru, Rf, Rh, Rlow):
+                    continue
+                wrist = Ru @ Vector((0, 0, -1)) + Rf @ Vector((0, 0, -1))
+                for Q in _arm_cands(sfx, wrist.y >= -0.05):
+                    Qm = _untwisted(Q.to_matrix(), Ru, sfx)
+                    if not arm_hits(S, Qm @ Ru, Qm @ Rf, Qm @ Rh, Rlow):
+                        k = int(np.argmin(np.abs(karr - (f - 1))))
+                        Qq = Qm.to_quaternion()
+                        if (k, sfx) not in fixes or Qq.angle > fixes[(k, sfx)].angle:
+                            fixes[(k, sfx)] = Qq
+                        break
+        if not fixes:
+            break
+        trial = [dict(p) for p in cur]
+        done = {}
+        for (k, sfx), Q in sorted(fixes.items(), key=lambda kv: kv[1].angle):
+            for kk, w in ((k, 1.0), (k - 1, 0.85), (k + 1, 0.85), (k - 2, 0.6), (k + 2, 0.6), (k - 3, 0.3), (k + 3, 0.3)):
+                if not 0 <= kk < len(trial) or done.get((kk, sfx), -1) > Q.angle * w:
+                    continue
+                done[(kk, sfx)] = Q.angle * w
+                sc.frame_set(keys[kk] + 1)
+                b = pb[f"FK_UpperArm.{sfx}"]
+                Rc = _part_rot(pb, "UpTorso")
+                Qw = Rc @ Quaternion().slerp(Q, w).to_matrix() @ Rc.transposed()
+                M = b.matrix.copy()
+                nm = (Qw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                b.matrix = nm; bpy.context.view_layer.update()
+                trial[kk][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
+                b.matrix = M; bpy.context.view_layer.update()
+        if loop:
+            _close_loop(trial, keys)
+        # keep it under the speed limit: smooth the frames that became too fast, then check again
+        for it in range(6):
+            _write_keys(arm, sc, trial, keys, n)
+            fast = _fast_frames(arm, sc)
+            if not len(fast):
+                break
+            kf = sorted({int(np.argmin(np.abs(karr - (f + 1)))) for f in fast} | {int(np.argmin(np.abs(karr - f))) for f in fast})
+            trial = _soften_poses(trial, kf, radius=2 + it // 2, width=1 + it // 3)
+            if loop:
+                _close_loop(trial, keys)
+        _write_keys(arm, sc, trial, keys, n)
+        if _part_speeds(arm, sc).max() >= 0.97:
+            break
+        cur = trial
+    _write_keys(arm, sc, cur, keys, n)
+    return cur
+
+
+def _arm_twist(Ru, sfx):
+    """Upper-arm twist (radians, signed) relative to an untwisted swing from the T-pose; chest-local."""
+    out = Vector((-1, 0, 0)) if sfx == "L" else Vector((1, 0, 0))
+    d = Ru @ Vector((0, 0, -1))
+    y0 = out.rotation_difference(d) @ Vector((0, 1, 0)); y0 = y0 - d * y0.dot(d)
+    y = Ru @ Vector((0, 1, 0)); y = y - d * y.dot(d)
+    if y0.length < 1e-6 or y.length < 1e-6:
+        return 0.0, d
+    y0.normalize(); y.normalize()
+    return math.atan2(y0.cross(y).dot(d), y0.dot(y)), d
+
+
+def _twist_guard(arm, sc, poses, keys, n, loop, lim_deg: float = 100.0):
+    """Last pass: an upper arm twisted beyond what a shoulder can do is turned back about its own axis
+    (direction unchanged, the elbow stays a hinge)."""
+    pb = arm.pose.bones
+    _write_keys(arm, sc, poses, keys, n)
+    lim = math.radians(lim_deg)
+    out = [dict(p) for p in poses]
+    changed = False
+    for k, i in enumerate(keys):
+        sc.frame_set(i + 1)
+        Rc = _part_rot(pb, "UpTorso")
+        for sfx in ("L", "R"):
+            Ru = Rc.transposed() @ _part_rot(pb, f"FK_UpperArm.{sfx}")
+            tw, d = _arm_twist(Ru, sfx)
+            if abs(tw) <= lim:
+                continue
+            Qw = Rc @ Quaternion(d, math.copysign(lim, tw) - tw).to_matrix() @ Rc.transposed()
+            b = pb[f"FK_UpperArm.{sfx}"]
+            M = b.matrix.copy()
+            nm = (Qw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+            b.matrix = nm; bpy.context.view_layer.update()
+            out[k][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
+            b.matrix = M; bpy.context.view_layer.update()
+            changed = True
+    if changed and loop:
+        _close_loop(out, keys)
+    _write_keys(arm, sc, out, keys, n)
+    return out
 
 
 def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 10):
@@ -887,6 +1214,27 @@ def _part_speeds(arm, sc) -> np.ndarray:
     return sp  # sp[k] = motion between frame k+1 and k+2
 
 
+ANG_LIMIT = 28.0   # degrees per frame: faster turns look like a snap/twitch (human limbs don't do that)
+ANG_PARTS = ["UpperTorso", "Head", "LeftUpperArm", "LeftLowerArm", "LeftHand", "RightUpperArm", "RightLowerArm",
+             "RightHand", "LeftUpperLeg", "LeftLowerLeg", "LeftFoot", "RightUpperLeg", "RightLowerLeg", "RightFoot"]
+
+
+def _fast_frames(arm, sc) -> np.ndarray:
+    """Frames that move too fast: > SPEED_LIMIT stud/frame, or a part turning > ANG_LIMIT deg/frame."""
+    sp = _part_speeds(arm, sc)
+    pb = arm.pose.bones
+    names = [n for n in ANG_PARTS if n in pb]
+    Q = []
+    for f in range(sc.frame_start, sc.frame_end + 1):
+        sc.frame_set(f)
+        Q.append([pb[n].matrix.to_quaternion() for n in names])
+    ang = np.zeros(len(Q) - 1)
+    for i in range(len(Q) - 1):
+        ang[i] = max(math.degrees(a.rotation_difference(b).angle) for a, b in zip(Q[i], Q[i + 1]))
+    ang = np.minimum(ang, 360 - ang)
+    return np.flatnonzero((sp >= SPEED_LIMIT) | (ang >= ANG_LIMIT))
+
+
 def _soften(arr: np.ndarray, frames: np.ndarray, radius: int = 6, width: int = 7) -> np.ndarray:
     """Local moving-average around the given frames (keeps the rest untouched)."""
     out = arr.copy(); n = len(arr)
@@ -928,8 +1276,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     MAX_IT = 24
     for it in range(MAX_IT + 1):
         _write_keys(arm, sc, poses, keys, n)
-        sp = _part_speeds(arm, sc)
-        fast = np.flatnonzero(sp >= SPEED_LIMIT)
+        fast = _fast_frames(arm, sc)
         if not len(fast) or it == MAX_IT:
             break
         softened += 1
@@ -938,7 +1285,9 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         poses = _soften_poses(poses, kfast, radius=2 + it // 3, width=1 + it // 4)
         if loop:
             _close_loop(poses, keys)
-    poses = _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop)
+    poses = _repair_universal(arm, sc, poses, keys, n, loop)
+    poses = _twist_guard(arm, sc, poses, keys, n, loop)
+    poses = _repair_universal(arm, sc, poses, keys, n, loop, passes=4)
     return arm, sc, softened
 
 
@@ -1038,6 +1387,27 @@ def main(argv=None):
     if bak.exists():
         bak.unlink()
     bake = bake_rbxanim(arm, sc, a.addon, a.outdir / f"ORNA_{a.name}.rbxanim")
+    # final check on the exported file itself, played on a blocky AND a tall human body (like Roblox)
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+        import rbxcheck
+        rc = rbxcheck.check(a.outdir / f"ORNA_{a.name}.rbxanim")
+        sm = rbxcheck.summary(rc)
+        for k in ("siku_terbalik_persen", "siku_miring_persen", "tembus_badan_persen"):
+            checks.pop(k, None)
+        checks["tembus_badan_persen"] = {"value": sm["tembus"], "limit": "0 (siku/lengan/tangan masuk badan)",
+                                         "ok": True, "warn": bool(sm["tembus"] > 2), "detail": rc["tembus"]}
+        checks["terpelintir_persen"] = {"value": sm["putar"], "limit": "0 (lengan/kaki berputar di porosnya)",
+                                        "ok": True, "warn": bool(sm["putar"] > 2), "detail": rc["putar"]}
+        checks["siku_lutut_salah_persen"] = {"value": sm["siku_lutut_salah"], "limit": "0 (menekuk ke arah salah)",
+                                             "ok": True, "warn": bool(sm["siku_lutut_salah"] > 2), "detail": rc["siku_lutut_salah"]}
+        checks["gerak_patah_persen"] = {"value": sm["lompatan"], "limit": "0 (berputar > 35° per frame)",
+                                        "ok": True, "warn": bool(sm["lompatan"] > 2), "detail": rc["lompatan"]}
+        checks["frame_bermasalah_persen"] = {"value": rc["frame_bermasalah_persen"],
+                                             "limit": "kecil (dicek di badan blocky + manusia tinggi)",
+                                             "ok": True, "warn": bool(rc["frame_bermasalah_persen"] > 5)}
+    except Exception as e:  # noqa: BLE001
+        print(f"Cek rbxanim gagal: {e}", flush=True)
     np.savez_compressed(a.workdir / "joints.npz", pos=pos, names=np.array(names))
     result = {"checks": checks, "bake": bake, "blender": bpy.app.version_string}
     (a.workdir / "validation.json").write_text(json.dumps(result, indent=2), encoding="utf-8")

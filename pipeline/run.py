@@ -75,7 +75,10 @@ def write_report(outdir: Path, meta: dict) -> None:
     lines += ["## Validasi emote Roblox", "", "| Cek | Nilai | Batas | Hasil |", "|---|---|---|---|"]
     label = {"durasi_detik": "Durasi (detik)", "gerak_tercepat_stud_per_frame": "Gerak tercepat (stud/frame)",
              "geser_badan_maks_stud": "Geser badan maks (stud)", "sambungan_loop_derajat": "Sambungan loop (°)",
-             "kaki_meluncur_stud_per_detik": "Kaki meluncur (stud/detik)"}
+             "kaki_meluncur_stud_per_detik": "Kaki meluncur (stud/detik)",
+             "tembus_badan_persen": "Tembus badan (% frame, badan blocky + manusia tinggi)",
+             "terpelintir_persen": "Lengan/kaki terpelintir (% frame)", "siku_lutut_salah_persen": "Siku/lutut salah arah (% frame)",
+             "gerak_patah_persen": "Gerak patah/kedutan (% frame)", "frame_bermasalah_persen": "Total frame bermasalah (%)"}
     for k, c in checks.items():
         res = "❌" if not c["ok"] else ("⚠️" if c.get("warn") else "✅")
         lines.append(f"| {label.get(k, k)} | {c['value']} | {c['limit']} | {res} |")
