@@ -87,10 +87,16 @@ def write_report(outdir: Path, meta: dict) -> None:
              "tembus_badan_persen": "Tembus badan (% frame, badan blocky + manusia tinggi)",
              "terpelintir_persen": "Lengan/kaki terpelintir (% frame)", "siku_lutut_salah_persen": "Siku/lutut salah arah (% frame)",
              "gerak_patah_persen": "Gerak patah/kedutan (% frame)", "frame_bermasalah_persen": "Total frame bermasalah (%)",
-             "tembus_mesh_persen": "Tembus (mesh asli patung, % frame)"}
+             "tembus_mesh_persen": "Tembus (mesh asli patung, % frame)",
+             "beda_dengan_video_persen": "Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki)"}
     for k, c in checks.items():
         res = "❌" if not c["ok"] else ("⚠️" if c.get("warn") else "✅")
         lines.append(f"| {label.get(k, k)} | {c['value']} | {c['limit']} | {res} |")
+    pd = checks.get("beda_dengan_video_persen", {}).get("per_detik") or {}
+    worst = [(k, v) for k, v in sorted(pd.items(), key=lambda kv: -kv[1]) if v >= 30][:3]
+    if worst:
+        lines += ["", "**Detik yang paling beda dengan video:** " + ", ".join(f"{k} ({int(v)}%)" for k, v in worst)
+                  + " – bisa diperbaiki dengan **Revisi sebagian** di dashboard."]
     lines += ["", "## File", "",
               f"- [`ORNA_{name}.rbxanim`](ORNA_{name}.rbxanim) – impor di Roblox Studio",
               f"- [`ORNA_{name}.blend`](ORNA_{name}.blend) – opsional, untuk diedit di Blender",
@@ -167,7 +173,23 @@ VARIANTS = {"halus": {"ORNA_EURO_MIN": "1.2"}, "asli": {"ORNA_EURO_MIN": "0"}}
 def _score(v: dict) -> float:
     c = v.get("checks", {})
     g = lambda k: float(c.get(k, {}).get("value", 0) or 0)  # noqa: E731
-    return g("frame_bermasalah_persen") + 0.5 * g("tembus_mesh_persen") + (100 if not c.get("gerak_tercepat_stud_per_frame", {}).get("ok", True) else 0)
+    return g("frame_bermasalah_persen") + 0.5 * g("tembus_mesh_persen") + 0.2 * g("beda_dengan_video_persen") + (100 if not c.get("gerak_tercepat_stud_per_frame", {}).get("ok", True) else 0)
+
+
+def add_fidelity(vw: Path, vf: Path) -> None:
+    """How closely the emote follows the video (the other checks only say if a pose is possible)."""
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import fidelity
+        anim = next((vw / "out").glob("*.rbxanim"))
+        r = fidelity.measure(str(anim), str(vw / "motion.npz"))
+        v = json.loads(vf.read_text())
+        v["checks"]["beda_dengan_video_persen"] = {
+            "value": r["gerak_salah_persen"], "limit": "kecil (dibanding gerak di video)", "ok": True,
+            "warn": bool(r["gerak_salah_persen"] > 30), "per_detik": r["per_detik_salah_persen"]}
+        vf.write_text(json.dumps(v))
+    except Exception as e:  # noqa: BLE001 - extra information only
+        print(f"(ukur kemiripan dengan video gagal: {e})")
 
 
 def retarget_best(work: Path, name: str, st, addon: Path):
@@ -189,6 +211,7 @@ def retarget_best(work: Path, name: str, st, addon: Path):
         logs[vn] = pr.communicate()[0] or ""
         vf = work / f"var_{vn}" / "validation.json"
         if pr.returncode == 0 and vf.exists():
+            add_fidelity(work / f"var_{vn}", vf)
             scores[vn] = _score(json.loads(vf.read_text()))
         print(f"[{vn}] kode {pr.returncode}, skor {scores.get(vn)}")
     if not scores:

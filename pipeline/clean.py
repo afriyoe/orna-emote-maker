@@ -69,6 +69,10 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
     k = 15
     rp = np.pad(r, k, mode="edge")
     m_per_px = np.array([np.median(rp[i:i + 2 * k + 1]) for i in range(n)])
+    # torso box in the picture (for the 'hand in front of the body' rule)
+    shx = np.stack([px[:, 11, 0], px[:, 12, 0], px[:, 23, 0], px[:, 24, 0]], 1)
+    tx0, tx1 = shx.min(1), shx.max(1)
+    ty0 = np.minimum(px[:, 11, 1], px[:, 12, 1]); ty1 = np.maximum(px[:, 23, 1], px[:, 24, 1])
     for a, b in LIMB_CHAINS:
         L = np.median(L3(a, b))                                          # constant bone length
         d2 = px[:, b] - px[:, a]
@@ -77,8 +81,20 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
         over = pl > L
         planar[over] *= (L / pl[over])[:, None]
         pl = np.minimum(pl, L)
-        dep = np.sqrt(np.maximum(L * L - pl * pl, 0.0)) * depth_keep
-        sign = np.sign(W[:, b, 1] - W[:, a, 1]); sign[sign == 0] = 1
+        # depth = what the picture's shortening says (arm towards / away from the camera). Its sign comes
+        # from MediaPipe's 3D guess; the amount is kept in full when that guess is clear, less when it is
+        # a coin toss (+y = towards the camera = in front of a dancer who faces it)
+        mp_dy = W[:, b, 1] - W[:, a, 1]
+        conf = np.clip(np.abs(mp_dy) / max(L, 1e-6), 0.0, 1.0)
+        sign = np.sign(mp_dy); sign[sign == 0] = 1
+        if a in (11, 12, 13, 14):
+            # a hand/elbow seen over the body must be in front of it (or clearly behind): front wins
+            # unless MediaPipe is sure it is behind
+            inside = (px[:, b, 0] > tx0 - 0.05 * (tx1 - tx0)) & (px[:, b, 0] < tx1 + 0.05 * (tx1 - tx0)) & \
+                     (px[:, b, 1] > ty0) & (px[:, b, 1] < ty1)
+            sign = np.where(inside & (sign < 0) & (conf < 0.5), 1.0, sign)
+        keep = np.minimum(1.0, 0.6 + 0.4 * conf / 0.25) * depth_keep
+        dep = np.sqrt(np.maximum(L * L - pl * pl, 0.0)) * keep
         vec = np.stack([planar[:, 0], sign * dep, planar[:, 1]], axis=-1)
         vec *= (L / np.maximum(np.linalg.norm(vec, axis=-1), 1e-9))[:, None]
         delta = W[:, a] + vec - W[:, b]
@@ -400,7 +416,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
     hidden_fixed = bridge_hidden_arms(W, I)
-    anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "0.6")))
+    anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "1.0")))
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
     turns = repair_turns(W, depthf, st.kedalaman)

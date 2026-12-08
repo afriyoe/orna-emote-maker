@@ -817,7 +817,10 @@ class Retargeter:
 
     def pose_frame(self, P, rootx: float, depth: float, signs: dict | None = None):
         signs = signs or {}
-        D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
+        # arm depth now comes from the picture's shortening (clean.py) -> not flattened again here; turns
+        # (depth < base) still reduce it
+        da = min(1.0, depth * ARM_DEPTH_SCALE)
+        D = lambda v: Vector((v.x, v.y * da, v.z))  # noqa: E731
         Lh, Rh, Ls, Rs = P[23], P[24], P[11], P[12]
         spine = (Ls + Rs) / 2 - (Lh + Rh) / 2
         # the spine's forward/back lean is read well from the video (unlike arm depth), so it is not
@@ -884,6 +887,7 @@ CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.22"))
 SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
 SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
 SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
+ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
@@ -1077,6 +1081,48 @@ def _arm_cands(sfx, prefer_front):
     return res
 
 
+CAM_AXIS = Vector((0, 1, 0))      # the video camera looks along world Y (picture = world X/Z plane)
+DEPTH_FIRST = os.environ.get("ORNA_DEPTH_FIRST", "1") == "1"
+
+
+def _ranked_cands(sfx, prefer_front, Rc, Ru, Rf):
+    """Collision-fix candidates ranked by how little they change what the CAMERA sees. The video cannot
+    see depth: turning the arm about the in-picture axis perpendicular to the upper arm moves the hand
+    forward/back while its direction in the picture stays the same - so those come first; the old
+    forward/outward/back turns follow, each scored by the change in picture direction + shortening."""
+    base = _arm_cands(sfx, prefer_front)
+    if not DEPTH_FIRST:
+        return base
+    d_u, d_f = Ru @ Vector((0, 0, -1)), Rf @ Vector((0, 0, -1))
+    dw = Rc @ d_u
+    cands = list(base)
+    proj = Vector((dw.x, 0, dw.z))
+    if proj.length > 1e-3:
+        aw = proj.normalized().cross(CAM_AXIS).normalized()
+        ac = Rc.transposed() @ aw
+        for deg in range(4, 92, 4):
+            for sg in (1, -1):
+                cands.append(Quaternion(ac, sg * math.radians(deg)))
+
+    def pic(v):
+        w = Rc @ v; return Vector((w.x, w.z)), Vector((w.x, w.z)).length / max(w.length, 1e-9)
+
+    p0u, f0u = pic(d_u); p0f, f0f = pic(d_f)
+
+    def cost(Q):
+        M = Q.to_matrix()
+        c = 0.0
+        for (p0, f0), d, wgt in (((p0u, f0u), d_u, 1.0), ((p0f, f0f), d_f, 0.7)):
+            p1, f1 = pic(M @ d)
+            if p0.length > 1e-4 and p1.length > 1e-4:
+                c += wgt * math.degrees(p0.angle(p1))
+            c += wgt * 40.0 * abs(f1 - f0)
+        wr = M @ (d_u + d_f)
+        c += 0.0 if (wr.y >= (d_u + d_f).y) == prefer_front else 3.0   # mild preference: hand to the front
+        return c + 0.05 * math.degrees(Q.angle)
+    return sorted(cands, key=cost)
+
+
 TWIST_LIM_ARM = math.radians(100)
 
 
@@ -1108,7 +1154,7 @@ def _repair_universal(arm, sc, poses, keys, n, loop, passes: int = 10):
                 if not arm_hits(S, Ru, Rf, Rh, Rlow):
                     continue
                 wrist = Ru @ Vector((0, 0, -1)) + Rf @ Vector((0, 0, -1))
-                for Q in _arm_cands(sfx, wrist.y >= -0.05):
+                for Q in _ranked_cands(sfx, wrist.y >= -0.05, Rc, Ru, Rf):
                     Qm = _untwisted(Q.to_matrix(), Ru, sfx)
                     if not arm_hits(S, Qm @ Ru, Qm @ Rf, Qm @ Rh, Rlow):
                         k = int(np.argmin(np.abs(karr - (f - 1))))
@@ -1298,7 +1344,7 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                 Rf_ = Rc.transposed() @ _part_rot(pb, f"FK_LowerArm.{sfx}")
                 Rh_ = Rc.transposed() @ _part_rot(pb, f"FK_Hand.{sfx}")
                 Rlow_ = Rc.transposed() @ _part_rot(pb, "LowTorso")
-                for Q in _arm_cands(sfx, wrist.y >= -0.05):
+                for Q in _ranked_cands(sfx, wrist.y >= -0.05, Rc, Ru, Rf_):
                     Qm = _untwisted(Q.to_matrix(), Ru, sfx)
                     if arm_hits(S, Qm @ Ru, Qm @ Rf_, Qm @ Rh_, Rlow_, bodies=("blocky",)):
                         continue
@@ -1697,6 +1743,9 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     # Speed limit (Roblox: < 1 stud per frame). Smooth the *solved rig motion* around the fast frames:
     # low-pass on the output always converges (smoothing the input could create new spikes in the IK).
     poses = _solve(arm, W, rootx, depthf, keys, loop)
+    STOP = os.environ.get("ORNA_DEBUG_STAGE", "")
+    if STOP == "solve":
+        _write_keys(arm, sc, poses, keys, n); return arm, sc, 0
     if not EURO_LATE:
         poses = _euro_guarded(arm, sc, poses, keys, n)   # tracking jitter out first; every guard below sees it
         if loop:
@@ -1726,6 +1775,8 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         poses = _euro_smooth(poses, keys)
         if loop:
             _close_loop(poses, keys)
+    if STOP == "soften":
+        _write_keys(arm, sc, poses, keys, n); return arm, sc, softened
     poses = _repair_universal(arm, sc, poses, keys, n, loop)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _repair_universal(arm, sc, poses, keys, n, loop, passes=4)
