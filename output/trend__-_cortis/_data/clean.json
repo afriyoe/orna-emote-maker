@@ -15,12 +15,12 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 13.1,
-  "tracked_ratio": 0.987,
+  "tracked_ratio": 0.964,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 4,
   "kaki_terlihat": {
-    "L": 0.98,
+    "L": 0.99,
     "R": 0.98,
     "naik_turun_cm": 3.1
   },
