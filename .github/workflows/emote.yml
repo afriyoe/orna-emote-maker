@@ -43,8 +43,11 @@ on:
 permissions:
   contents: write
 
+# One queue PER VIDEO. A single shared queue holds only 1 running + 1 waiting run: GitHub CANCELS the
+# waiting run when a third is started (that is why videos "failed" in the dashboard queue). Different
+# videos now run side by side (saving already rebases + retries); the same video twice still waits.
 concurrency:
-  group: orna-emote-${{ github.ref }}
+  group: orna-emote-${{ github.ref }}-${{ inputs.video || github.run_id }}
   cancel-in-progress: false
 
 env:
