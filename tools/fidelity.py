@@ -31,7 +31,8 @@ BONES = {
     "betis_kiri": ("LeftLowerLeg", "LeftFoot", 25, 27),
     "paha_kanan": ("RightUpperLeg", "RightLowerLeg", 24, 26),
     "betis_kanan": ("RightLowerLeg", "RightFoot", 26, 28),
-    "badan": ("LowerTorso", "Head", None, None),
+    "garis_bahu": ("RightUpperArm", "LeftUpperArm", 12, 11),
+    "garis_pinggul": ("RightUpperLeg", "LeftUpperLeg", 24, 23),
 }
 
 

@@ -443,6 +443,42 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
     return {"rtmpose": True, "rtmpose_frames": used, "rtmpose_joints_fixed": fixed}
 
 
+def _fix_jumps(frames, choice, W, H, win: int = 15):
+    """A body cannot move half a torso between frames: where the chosen person suddenly sits far from
+    the path around it (the tracker grabbed a neighbour for a few frames), take the candidate that is
+    on the path, or leave the frame empty (filled from its neighbours later)."""
+    n = len(choice)
+    hip = np.full((n, 2), np.nan); tor = np.full(n, np.nan)
+    for t, c in enumerate(choice):
+        if c is not None:
+            q = frames[t][c]; hip[t] = q["hip"] * [W / H, 1]; tor[t] = q["torso"]
+    ok = ~np.isnan(hip[:, 0])
+    if ok.sum() < win:
+        return choice, 0
+    tmed = float(np.nanmedian(tor))
+    trend = np.full((n, 2), np.nan)
+    for t in range(n):
+        sl = slice(max(0, t - win), min(n, t + win + 1))
+        h = hip[sl][ok[sl]]
+        if len(h):
+            trend[t] = np.median(h, axis=0)
+    fixed = 0
+    out = list(choice)
+    for t in range(n):
+        if not ok[t] or np.isnan(trend[t, 0]):
+            continue
+        if np.linalg.norm(hip[t] - trend[t]) <= 0.5 * tmed:
+            continue
+        best, bd = None, 0.35 * tmed
+        for j, q in enumerate(frames[t]):
+            d = float(np.linalg.norm(q["hip"] * [W / H, 1] - trend[t]))
+            if d < bd:
+                best, bd = j, d
+        out[t] = best
+        fixed += 1
+    return out, fixed
+
+
 def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = None) -> dict:
     cap = cv2.VideoCapture(str(video)); n_est = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); cap.release()
     hx, hy, _ = pick_initial(video, model, rule)
@@ -452,6 +488,7 @@ def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = Non
         if not _rescue_gaps(video, model, frames, choice, W, H):
             break
         choice = _select_track(frames, W, H, np.array([hx, hy]))
+    choice, jumps = _fix_jumps(frames, choice, W, H)
     world, imgl, valid = [], [], []
     for t, c in enumerate(choice):
         if c is None:
@@ -468,7 +505,7 @@ def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = Non
     np.savez_compressed(out, world=np.array(world), img=np.array(imgl), valid=valid,
                         fps=FPS, width=W, height=H, people=people)
     return {"frames": int(len(valid)), "tracked_ratio": float(valid.mean()), "width": W, "height": H,
-            "frames_est": n_est, "people": people, **extra}
+            "frames_est": n_est, "people": people, "lompatan_orang_diperbaiki": jumps, **extra}
 
 
 def main(argv=None):

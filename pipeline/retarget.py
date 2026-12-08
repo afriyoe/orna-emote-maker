@@ -1316,6 +1316,33 @@ class _MeshBody:
         return (np.concatenate(V) if V else np.zeros((0, 3))), P
 
 
+def _pic_cost_world(du0, df0, du1, df1):
+    """How different the arm looks to the camera (world x/z picture): direction change in degrees plus
+    the change of shortening (towards/away from the camera)."""
+    c = 0.0
+    for a, b, w in ((du0, du1, 1.0), (df0, df1, 0.7)):
+        pa, pb_ = Vector((a.x, a.z)), Vector((b.x, b.z))
+        if pa.length > 1e-4 and pb_.length > 1e-4:
+            c += w * math.degrees(pa.angle(pb_))
+        c += w * 40.0 * abs(pa.length / max(a.length, 1e-9) - pb_.length / max(b.length, 1e-9))
+    return c
+
+
+def _hinge_ik_rot(u0, f0, u1, f1):
+    """Rotations (upper, then forearm) taking an arm from (u0, f0) to (u1, f1) while the elbow stays a
+    hinge: the upper arm carries the bend plane to its new place, the forearm only turns about the hinge."""
+    n0 = u0.cross(f0); n1 = u1.cross(f1)
+    if n0.length < 1e-5 * u0.length * f0.length or n1.length < 1e-5 * u1.length * f1.length:
+        Qu = u0.rotation_difference(u1)
+        return Qu, (Qu @ f0).rotation_difference(f1)
+    d0, d1 = u0.normalized(), u1.normalized(); n0.normalize(); n1.normalize()
+    F0 = Matrix((d0, n0, d0.cross(n0))).transposed(); F1 = Matrix((d1, n1, d1.cross(n1))).transposed()
+    Qu = (F1 @ F0.transposed()).to_quaternion()
+    fa = Qu @ f0
+    ang = math.atan2(fa.cross(f1).dot(n1), fa.dot(f1))
+    return Qu, Quaternion(n1, ang)
+
+
 def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
     """Remove every remaining mesh intersection: arms turned at the shoulder (twist-safe candidates,
     forwards / outwards / backwards), crossing legs opened a little at the hips."""
@@ -1327,7 +1354,7 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
     cur = [dict(p) for p in poses]
     for _ in range(passes):
         _write_keys(arm, sc, cur, keys, n)
-        fixes, leg_fix, hand_fix = {}, {}, {}
+        fixes, leg_fix, hand_fix, ik_fix = {}, {}, {}, {}
         for f in range(sc.frame_start, sc.frame_end + 1):
             sc.frame_set(f)
             k = int(np.argmin(np.abs(karr - (f - 1))))
@@ -1378,6 +1405,70 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                 Rf_ = Rc.transposed() @ _part_rot(pb, f"FK_LowerArm.{sfx}")
                 Rh_ = Rc.transposed() @ _part_rot(pb, f"FK_Hand.{sfx}")
                 Rlow_ = Rc.transposed() @ _part_rot(pb, "LowTorso")
+                if IK_DEPTH:
+                    # first: the hand stays where the camera sees it and only comes forward (two-bone IK)
+                    sv = pb[f"FK_UpperArm.{sfx}"].head.copy(); ev = pb[f"FK_LowerArm.{sfx}"].head.copy()
+                    wv = pb[f"FK_Hand.{sfx}"].head.copy()
+                    Lu, Lf = (ev - sv).length, (wv - ev).length
+                    sgn = 1.0 if wrist.y >= -0.05 else -1.0
+                    up_v, up_p = MB.merged([S + "UpperArm"]); lo_v, lo_p = MB.merged([S + "LowerArm", S + "Hand"])
+                    found = None
+                    for kd in (0.12, 0.24, 0.36, 0.5, 0.65, 0.8, 1.0, 1.2):
+                        w1 = wv + Vector((0, sgn * kd * Lu, 0))
+                        d = w1 - sv; dist = min(d.length, (Lu + Lf) * 0.999); dist = max(dist, abs(Lu - Lf) + 1e-3)
+                        dn = d.normalized(); e0 = ev - sv
+                        ca = max(-1.0, min(1.0, (Lu * Lu + dist * dist - Lf * Lf) / (2 * Lu * dist)))
+                        cc = sv + dn * (Lu * ca); rr = Lu * math.sqrt(max(0.0, 1 - ca * ca))
+                        p1 = dn.orthogonal().normalized(); p2 = dn.cross(p1)
+                        # of all elbow places that reach the pushed wrist, take the one the camera sees
+                        # closest to the real elbow (picture = x/z), so upper arm and forearm keep their look
+                        e1 = min((cc + (p1 * math.cos(t) + p2 * math.sin(t)) * rr
+                                  for t in np.linspace(0, 2 * math.pi, 48, endpoint=False)),
+                                 key=lambda e: (e.x - ev.x) ** 2 + (e.z - ev.z) ** 2 + 0.05 * (e - ev).length_squared)
+                        a1 = sv + dn * dist
+                        Qu, Qf = _hinge_ik_rot(e0, wv - ev, e1 - sv, a1 - e1)
+                        Mu, Mf = np.array(Qu.to_matrix()), np.array(Qf.to_matrix())
+                        s_, e_, e1_ = np.array(sv), np.array(ev), np.array(e1)
+                        uv = (up_v - s_) @ Mu.T + s_
+                        lv = (((lo_v - s_) @ Mu.T + s_) - e1_) @ Mf.T + e1_
+                        tu, tl_ = MB.tree(uv, up_p), MB.tree(lv, lo_p)
+                        bad = False
+                        for nm, bt in body.items():
+                            if (nm != "UpperTorso" and not nm.endswith("UpperLeg") and tu.overlap(bt)) or tl_.overlap(bt):
+                                bad = True; break
+                        if bad:
+                            continue
+                        RcT = Rc.transposed(); Muq, Mfq = Qu.to_matrix(), Qf.to_matrix()
+                        Ru2 = RcT @ (Muq @ _part_rot(pb, f"FK_UpperArm.{sfx}"))
+                        Rf2 = RcT @ (Mfq @ Muq @ _part_rot(pb, f"FK_LowerArm.{sfx}"))
+                        Rh2 = RcT @ (Mfq @ Muq @ _part_rot(pb, f"FK_Hand.{sfx}"))
+                        if arm_hits(S, Ru2, Rf2, Rh2, Rlow_, bodies=("blocky",)):
+                            continue
+                        # the elbow must stay a hinge about the forearm's own X axis, bending the same way
+                        q0 = (Ru.transposed() @ Rf_).to_quaternion(); q1 = (Ru2.transposed() @ Rf2).to_quaternion()
+                        if q1.angle > math.radians(8):
+                            ax = q1.axis
+                            if abs(ax.x) < 0.9:
+                                continue
+                            if q0.angle > math.radians(8) and (ax.x > 0) != (q0.axis.x > 0):
+                                continue
+                        found = (Qu, Qf, kd, _pic_cost_world(ev - sv, wv - ev, e1 - sv, a1 - e1)); break
+                    if found is not None:
+                        # a plain turn of the arm may look closer to the video: compare both
+                        rot_cost = None
+                        for Q in _ranked_cands(sfx, wrist.y >= -0.05, Rc, Ru, Rf_)[:60]:
+                            Qm = _untwisted(Q.to_matrix(), Ru, sfx)
+                            if arm_hits(S, Qm @ Ru, Qm @ Rf_, Qm @ Rh_, Rlow_, bodies=("blocky",)):
+                                continue
+                            Qw = Rc_np @ np.array(Qm) @ Rc_np.T
+                            if not hits(Qw, pivot):
+                                Mw = Rc @ Qm @ Rc.transposed()
+                                rot_cost = _pic_cost_world(ev - sv, wv - ev, Mw @ (ev - sv), Mw @ (wv - ev))
+                                break
+                        if rot_cost is None or found[3] <= rot_cost:
+                            if (k, sfx) not in ik_fix or found[2] > ik_fix[(k, sfx)][2]:
+                                ik_fix[(k, sfx)] = found[:3]
+                            continue
                 for Q in _ranked_cands(sfx, wrist.y >= -0.05, Rc, Ru, Rf_):
                     Qm = _untwisted(Q.to_matrix(), Ru, sfx)
                     if arm_hits(S, Qm @ Ru, Qm @ Rf_, Qm @ Rh_, Rlow_, bodies=("blocky",)):
@@ -1404,7 +1495,7 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                         if deg > leg_fix.get(k, 0):
                             leg_fix[k] = deg
                         break
-        if not fixes and not leg_fix and not hand_fix:
+        if not fixes and not leg_fix and not hand_fix and not ik_fix:
             break
         trial = [dict(p) for p in cur]
         done = {}
@@ -1422,6 +1513,22 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                 b.matrix = nm; bpy.context.view_layer.update()
                 trial[kk][f"FK_Hand.{sfx}"] = b.matrix_basis.copy()
                 b.matrix = M; bpy.context.view_layer.update()
+        for (k, sfx), (Qu, Qf, kd) in sorted(ik_fix.items(), key=lambda kv: kv[1][2]):
+            for dk, w in spread:
+                kk = k + dk
+                if not 0 <= kk < len(trial) or done.get((kk, "ik" + sfx), -1) > kd * w:
+                    continue
+                done[(kk, "ik" + sfx)] = kd * w
+                sc.frame_set(keys[kk] + 1)
+                bu, bl = pb[f"FK_UpperArm.{sfx}"], pb[f"FK_LowerArm.{sfx}"]
+                Mu0, Ml0 = bu.matrix_basis.copy(), bl.matrix_basis.copy()
+                M = bu.matrix.copy(); nm = (Quaternion().slerp(Qu, w).to_matrix() @ M.to_3x3()).to_4x4()
+                nm.translation = M.translation; bu.matrix = nm; bpy.context.view_layer.update()
+                M = bl.matrix.copy(); nm = (Quaternion().slerp(Qf, w).to_matrix() @ M.to_3x3()).to_4x4()
+                nm.translation = M.translation; bl.matrix = nm; bpy.context.view_layer.update()
+                trial[kk][f"FK_UpperArm.{sfx}"] = bu.matrix_basis.copy()
+                trial[kk][f"FK_LowerArm.{sfx}"] = bl.matrix_basis.copy()
+                bu.matrix_basis = Mu0; bl.matrix_basis = Ml0; bpy.context.view_layer.update()
         for (k, sfx), Q in sorted(fixes.items(), key=lambda kv: kv[1].angle):
             for dk, w in spread:
                 kk = k + dk
