@@ -6,6 +6,7 @@ valid (N,) bool, fps, width, height.
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -384,6 +385,7 @@ def _select_track(frames, W, H, start_hip, n_iter: int = 3, max_gap: int = 24):
 
 RTM_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
            "rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip")
+RTM_BODY_BOX = os.environ.get("ORNA_RTM_BODY_BOX", "0") == "1"
 COCO2MP = {0: 0, 1: 2, 2: 5, 3: 7, 4: 8, 5: 11, 6: 12, 7: 13, 8: 14, 9: 15, 10: 16,
            11: 23, 12: 24, 13: 25, 14: 26, 15: 27, 16: 28}
 FOLLOW = {15: (17, 19, 21), 16: (18, 20, 22), 27: (29, 31), 28: (30, 32)}
@@ -417,7 +419,15 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
                 continue
             x0, y0 = pts[vis].min(0); x1, y1 = pts[vis].max(0)
             px, py = (x1 - x0) * 0.2 + 10, (y1 - y0) * 0.1 + 10
-            k, sc = pose(img, bboxes=[[max(0, x0 - px), max(0, y0 - py), min(W, x1 + px), min(H, y1 + py)]])
+            box = [max(0, x0 - px), max(0, y0 - py), min(W, x1 + px), min(H, y1 + py)]
+            if RTM_BODY_BOX:
+                # the box also covers where stretched arms can be (from the body size), not only MediaPipe's
+                # arm points: when MediaPipe folds a stretched arm in, its own box cut the real arm off
+                sh = (pts[11] + pts[12]) / 2; hp = (pts[23] + pts[24]) / 2
+                tl = max(float(np.linalg.norm(sh - hp)), 10.0); cx = (sh[0] + hp[0]) / 2
+                box = [max(0, min(box[0], cx - 1.5 * tl)), max(0, min(box[1], sh[1] - 1.3 * tl)),
+                       min(W, max(box[2], cx + 1.5 * tl)), box[3]]
+            k, sc = pose(img, bboxes=[box])
             if len(k) == 0:
                 continue
             k, sc = np.asarray(k[0], float), np.asarray(sc[0], float)
