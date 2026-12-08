@@ -1,8 +1,9 @@
 {
   "name": "trend_suara_asli_-_cica_aja",
   "video": "input/trend_suara_asli_-_cica_aja.mp4",
-  "created": "2026-12-08 23:51 WIB",
+  "created": "2026-12-08 23:54 WIB",
   "status": "ok",
+  "source_url": "https://www.tiktok.com/@fiona_piyopiyo/video/7712412267878419720",
   "settings": {
     "orang": "kanan",
     "mulai": "auto",
@@ -29,13 +30,6 @@
     "naik_turun_cm": 1.4
   },
   "turns_repaired": [],
-  "varian": {
-    "dipilih": "asli",
-    "skor": {
-      "halus": 0.75,
-      "asli": 0.2
-    }
-  },
   "validation": {
     "checks": {
       "durasi_detik": {
@@ -63,18 +57,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.94,
+        "value": 1.27,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 1.8,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": false,
+        "warn": true,
         "detail": {
-          "RightHand~RightUpperLeg": 0.4
+          "RightHand~UpperTorso": 1.8,
+          "RightLowerArm~UpperTorso": 0.4
         }
       },
       "tembus_badan_persen": {
@@ -99,14 +94,17 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand": 1.1,
+          "RightUpperArm": 0.4
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
