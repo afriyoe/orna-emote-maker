@@ -1,7 +1,7 @@
 {
   "name": "tes_tiktok_dance",
   "video": "input/tes_tiktok_dance.mp4",
-  "created": "2026-12-08 10:31 WIB",
+  "created": "2026-12-08 11:56 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -19,14 +19,14 @@
     "mode": "manual"
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 0.936,
+  "tracked_ratio": 0.945,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 282,
+  "tangan_tertutup_diisi_frame": 288,
   "kaki_terlihat": {
     "L": 0.97,
     "R": 1.0,
-    "naik_turun_cm": 6.0
+    "naik_turun_cm": 3.1
   },
   "turns_repaired": [],
   "validation": {
@@ -37,17 +37,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.885,
+        "value": 0.904,
         "limit": "< 1.0",
         "ok": true,
-        "warn": false,
-        "dihaluskan_otomatis": 4
+        "warn": true,
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.612,
+        "value": 0.305,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -68,8 +68,14 @@
         "warn": false
       },
       "tembus_badan_persen": {
-        "value": 0.0,
+        "value": 4.2,
         "limit": "kecil (lengan masuk ke badan)",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 0.91,
+        "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       }

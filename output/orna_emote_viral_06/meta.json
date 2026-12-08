@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_06",
   "video": "input/orna_emote_viral_06.mp4",
-  "created": "2026-12-08 10:22 WIB",
+  "created": "2026-12-08 11:44 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -19,14 +19,14 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 15.03,
-  "tracked_ratio": 0.973,
+  "tracked_ratio": 0.976,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 468,
+  "tangan_tertutup_diisi_frame": 472,
   "kaki_terlihat": {
     "L": 0.02,
     "R": 0.04,
-    "naik_turun_cm": 5.2
+    "naik_turun_cm": 3.3
   },
   "turns_repaired": [],
   "validation": {
@@ -37,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.787,
+        "value": 0.848,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.388,
+        "value": 0.156,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -70,6 +70,12 @@
       "tembus_badan_persen": {
         "value": 0.0,
         "limit": "kecil (lengan masuk ke badan)",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 0.25,
+        "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       }

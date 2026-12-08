@@ -1,7 +1,7 @@
 {
   "name": "trend_tiktok",
   "video": "input/trend_tiktok.mp4",
-  "created": "2026-12-08 10:35 WIB",
+  "created": "2026-12-08 12:01 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -22,11 +22,11 @@
   "tracked_ratio": 0.965,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 263,
+  "tangan_tertutup_diisi_frame": 267,
   "kaki_terlihat": {
     "L": 0.74,
     "R": 0.73,
-    "naik_turun_cm": 10.5
+    "naik_turun_cm": 2.7
   },
   "turns_repaired": [],
   "validation": {
@@ -44,10 +44,10 @@
         "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.706,
+        "value": 0.474,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -70,6 +70,12 @@
       "tembus_badan_persen": {
         "value": 1.1,
         "limit": "kecil (lengan masuk ke badan)",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 0.8,
+        "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       }
