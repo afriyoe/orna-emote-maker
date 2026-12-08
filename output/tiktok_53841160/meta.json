@@ -1,9 +1,8 @@
 {
   "name": "tiktok_53841160",
   "video": "input/tiktok_53841160.mp4",
-  "created": "2026-12-08 23:53 WIB",
+  "created": "2026-12-09 01:40 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@kezializina/video/7624528787253841160?is_from_webapp=1&sender_device=pc&web_id=7323173238824928774",
   "settings": {
     "orang": "tengah",
     "mulai": "auto",
@@ -31,10 +30,10 @@
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
-      "halus": 0.75,
-      "asli": 0.4
+      "halus": 1.7200000000000002,
+      "asli": 2.92
     }
   },
   "validation": {
@@ -45,14 +44,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.813,
+        "value": 0.81,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.426,
+        "value": 0.424,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -64,7 +63,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.54,
+        "value": 0.62,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -103,7 +102,9 @@
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftLowerLeg": 0.4
+          "RightFoot": 0.4,
+          "RightLowerLeg": 0.4,
+          "RightUpperLeg": 0.4
         }
       },
       "frame_bermasalah_persen": {
@@ -111,6 +112,24 @@
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 6.6,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 17.0,
+          "1-2": 7.0,
+          "2-3": 0.0,
+          "3-4": 0.0,
+          "4-5": 0.0,
+          "5-6": 0.0,
+          "6-7": 0.0,
+          "7-8": 13.0,
+          "8-9": 20.0,
+          "9-10": 7.0
+        }
       }
     },
     "bake": {
