@@ -305,7 +305,68 @@ def _select_track(frames, W, H, start_hip, n_iter: int = 3, max_gap: int = 24):
     return choice
 
 
-def track(video: Path, model: Path, rule: str, out: Path) -> dict:
+RTM_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
+           "rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip")
+COCO2MP = {0: 0, 1: 2, 2: 5, 3: 7, 4: 8, 5: 11, 6: 12, 7: 13, 8: 14, 9: 15, 10: 16,
+           11: 23, 12: 24, 13: 25, 14: 26, 15: 27, 16: 28}
+FOLLOW = {15: (17, 19, 21), 16: (18, 20, 22), 27: (29, 31), 28: (30, 32)}
+
+
+def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, rtm: Path | None) -> dict:
+    """Second, more accurate 2D read of the tracked person (RTMPose-x, run on a box around her).
+    MediaPipe often loses folded arms (a fist in front of the chest, wrist put on the elbow) and baggy
+    sleeves; RTMPose reads those correctly. Joints it is sure about replace MediaPipe's 2D points
+    (fingers/feet follow their wrist/ankle). The 3D limbs are rebuilt from these 2D points later."""
+    try:
+        from rtmlib import RTMPose
+        src = str(rtm) if rtm and Path(rtm).is_file() else RTM_URL
+        pose = RTMPose(src, model_input_size=(288, 384), backend="onnxruntime", device="cpu")
+    except Exception as e:                      # noqa: BLE001 - optional accuracy step
+        print(f"RTMPose tidak tersedia ({e}); pakai MediaPipe saja", flush=True)
+        return {"rtmpose": False}
+    cap = cv2.VideoCapture(str(video))
+    fixed = used = 0
+    try:
+        for t in range(len(imgl)):
+            ok, img = cap.read()
+            if not ok:
+                break
+            if not valid[t]:
+                continue
+            I = imgl[t]
+            pts = I[:, :2] * [W, H]
+            vis = I[:, 3] > 0.2
+            if vis.sum() < 6:
+                continue
+            x0, y0 = pts[vis].min(0); x1, y1 = pts[vis].max(0)
+            px, py = (x1 - x0) * 0.2 + 10, (y1 - y0) * 0.1 + 10
+            k, sc = pose(img, bboxes=[[max(0, x0 - px), max(0, y0 - py), min(W, x1 + px), min(H, y1 + py)]])
+            if len(k) == 0:
+                continue
+            k, sc = np.asarray(k[0], float), np.asarray(sc[0], float)
+            # same person? shoulders/hips must agree with MediaPipe
+            torso = max(np.linalg.norm((pts[11] + pts[12]) / 2 - (pts[23] + pts[24]) / 2), 10.0)
+            agree = np.mean([np.linalg.norm(k[c] - pts[m]) for c, m in ((5, 11), (6, 12), (11, 23), (12, 24))])
+            if agree > 0.5 * torso:
+                continue
+            used += 1
+            for c, m in COCO2MP.items():
+                if sc[c] < 0.45:
+                    continue
+                new = k[c] / [W, H]
+                d = new - I[m, :2]
+                if np.linalg.norm(d * [W, H]) > 0.08 * torso:
+                    fixed += 1
+                I[m, :2] = new
+                I[m, 3] = max(I[m, 3], min(1.0, float(sc[c])))
+                for f in FOLLOW.get(m, ()):
+                    I[f, :2] += d
+    finally:
+        cap.release()
+    return {"rtmpose": True, "rtmpose_frames": used, "rtmpose_joints_fixed": fixed}
+
+
+def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = None) -> dict:
     cap = cv2.VideoCapture(str(video)); n_est = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); cap.release()
     hx, hy, _ = pick_initial(video, model, rule)
     frames, W, H = _detect_all(video, model)
@@ -317,6 +378,7 @@ def track(video: Path, model: Path, rule: str, out: Path) -> dict:
         else:
             q = frames[t][c]; world.append(q["world"]); imgl.append(q["img"]); valid.append(True)
     valid = np.array(valid, bool)
+    extra = refine_rtmpose(video, imgl, valid, W, H, rtm) if valid.any() else {}
     if len(valid) == 0:
         raise RuntimeError("Video kosong atau tidak bisa dibaca.")
     if valid.mean() < 0.5:
@@ -325,7 +387,7 @@ def track(video: Path, model: Path, rule: str, out: Path) -> dict:
     np.savez_compressed(out, world=np.array(world), img=np.array(imgl), valid=valid,
                         fps=FPS, width=W, height=H, people=people)
     return {"frames": int(len(valid)), "tracked_ratio": float(valid.mean()), "width": W, "height": H,
-            "frames_est": n_est, "people": people}
+            "frames_est": n_est, "people": people, **extra}
 
 
 def main(argv=None):
@@ -334,11 +396,12 @@ def main(argv=None):
     ap.add_argument("--model", type=Path, required=True)
     ap.add_argument("--person", default="terbesar")
     ap.add_argument("--workdir", type=Path, required=True)
+    ap.add_argument("--rtm", type=Path, default=Path(__file__).resolve().parent.parent / ".cache" / "rtmpose-x.onnx")
     a = ap.parse_args(argv)
     a.workdir.mkdir(parents=True, exist_ok=True)
     norm = a.workdir / "normalized.mp4"
     normalise_video(a.video, norm)
-    info = track(norm, a.model, a.person, a.workdir / "pose.npz")
+    info = track(norm, a.model, a.person, a.workdir / "pose.npz", a.rtm)
     print(info)
 
 

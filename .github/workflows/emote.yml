@@ -51,6 +51,7 @@ env:
   ADDON_REPO: https://github.com/Cautioned/Blender-Animations-Plugin.git
   ADDON_REF: 48a1ea03e3d737068c6a53abb83bb8dd638f3ac7   # RBXMonkey v3.1.3 (GPL-3.0)
   MODEL_URL: https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_heavy/float16/latest/pose_landmarker_heavy.task
+  RTM_URL: https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip
 
 jobs:
   emote:
@@ -103,7 +104,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .cache
-          key: orna-cache-${{ env.ADDON_REF }}-v1
+          key: orna-cache-${{ env.ADDON_REF }}-v2
 
       - name: Download model pose & add-on (kalau belum ada di cache)
         if: steps.find.outputs.count != '0'
@@ -111,6 +112,11 @@ jobs:
           mkdir -p .cache
           if [ ! -s .cache/pose_landmarker_heavy.task ]; then
             curl -fsSL --retry 5 --retry-delay 5 -o .cache/pose_landmarker_heavy.task "$MODEL_URL"
+          fi
+          if [ ! -s .cache/rtmpose-x.onnx ]; then
+            curl -fsSL --retry 5 --retry-delay 5 -o /tmp/rtm.zip "$RTM_URL" \
+              && unzip -o -j -q /tmp/rtm.zip '*.onnx' -d /tmp/rtm && mv /tmp/rtm/*.onnx .cache/rtmpose-x.onnx \
+              || echo "RTMPose tidak terunduh, lanjut dengan MediaPipe saja"
           fi
           if [ ! -d .cache/Blender-Animations-Plugin/roblox_animations ]; then
             rm -rf .cache/Blender-Animations-Plugin
@@ -121,7 +127,9 @@ jobs:
 
       - name: Install library Python (Blender, MediaPipe, dll.)
         if: steps.find.outputs.count != '0'
-        run: python -m pip install --quiet -r requirements.txt
+        run: |
+          python -m pip install --quiet -r requirements.txt
+          python -m pip install --quiet --no-deps rtmlib==0.0.16
 
       - name: Buat emote
         id: run

@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import sys
 import zlib
 from pathlib import Path
@@ -51,6 +52,21 @@ class Retargeter:
                                  "half_w": abs(hd.head_local.x), "hand_len": B[f"{'Left' if side == 'L' else 'Right'}Hand"].length}
             ul, ll, ft = (B[f"FK_{n}.{side}"] for n in ("UpperLeg", "LowerLeg", "Foot"))
             self.leggeo[side] = {"o1": ll.head_local - ul.head_local, "o2": ft.head_local - ll.head_local}
+        # Where a relaxed hanging hand sits sideways: outside the torso mesh by half a hand. (The rest pose
+        # can't be used: Rthro rigs rest in an A-pose with the hands far out.) Blocky R15 -> 1.5 as before.
+        inv = arm.matrix_world.inverted()
+        def mesh_x(bone):
+            objs = [o for o in arm.children if o.type == "MESH" and o.parent_type == "BONE" and o.parent_bone == bone]
+            return [(inv @ (o.matrix_world @ v.co)).x for o in objs for v in o.data.vertices]
+        tx = [abs(x) for b_ in ("UpperTorso", "LowerTorso") for x in mesh_x(b_)]
+        for side, nm in (("L", "LeftHand"), ("R", "RightHand")):
+            hx_ = mesh_x(nm)
+            if tx and hx_:
+                hx_.sort()
+                half_hand = (hx_[int(0.98 * (len(hx_) - 1))] - hx_[int(0.02 * (len(hx_) - 1))]) / 2
+                self.armgeo[side]["half_w"] = max(tx) + half_hand + 0.02
+        self.torso_len = (B["FK_UpperArm.L"].head_local.z + B["FK_UpperArm.R"].head_local.z) / 2 - \
+            (B["FK_UpperLeg.L"].head_local.z + B["FK_UpperLeg.R"].head_local.z) / 2
         self.torso_z = B["TORSO"].head_local.z
         from quality import hand_tips, torso_boxes
         self.tboxes = torso_boxes(arm, shrink=-0.08)      # body volume (rig torso meshes) + safety margin
@@ -65,6 +81,7 @@ class Retargeter:
         self.prev_fore: dict[str, Vector] = {}
         self.plant: dict[str, dict] = {}
         self.pitch0: dict[str, float] = {}
+        self.front_hand: dict[str, bool] = {}
         self.rest_leg_h = B["FK_UpperLeg.L"].head_local.z - B["FK_Foot.L"].head_local.z
         def _f3(v, sd):
             v = v.normalized(); x = sd - v * sd.dot(v)
@@ -197,15 +214,34 @@ class Retargeter:
         chest_x = Rc.col[0].to_3d().normalized()
         out = chest_x if side == "R" else -chest_x
 
+        tl_h = max(((P[23] + P[24]) / 2 - Ch).length, 1e-3)
+        s_torso = self.torso_len / tl_h
+
         def to_rig(pt):
             v = RcT @ (pt - Ch)
             x = v.x
             ax = abs(x)
             xr = x * g["half_w"] / hw if ax <= hw else (g["half_w"] + (ax - hw) * s_arm) * (1 if x > 0 else -1)
-            loc = Vector((xr, v.y * depth * s_arm, v.z * s_arm))
+            # below the shoulders: height relative to the body (hand at the belly stays at the belly);
+            # above: relative to the arm (reach)
+            zr = v.z * (s_torso if v.z < 0 else s_arm)
+            loc = Vector((xr, v.y * depth * s_arm, zr))
             return Cr + Rc @ loc
 
         T = to_rig(P[wr])
+        # A hand seen over the body in the video is in FRONT of it (MediaPipe often puts it only a few cm
+        # ahead of the shoulders, i.e. inside the belly): bring it forward until it clears the rig's torso.
+        vh = RcT @ (P[wr] - Ch)
+        tl = max(((P[23] + P[24]) / 2 - Ch).length, 1e-3)
+        self.front_hand[side] = False
+        if abs(vh.x) < 1.05 * hw and -1.2 * tl < vh.z < 0.15 * tl and vh.y > -0.06:
+            fwd = Rc.col[1].to_3d().normalized()
+            tip = self.armgeo[side]["hand_len"]
+            for _ in range(40):
+                if not (self._hit_body(T, 0.08) or self._hit_body(T + fwd * 0.0 - Rc.col[2].to_3d() * tip * 0.6, 0.05)):
+                    break
+                T = T + fwd * 0.05
+            self.front_hand[side] = True
         # elbow direction of the dancer (sideways from the shoulder-wrist line), same body frame
         hu = P[wr] - P[sh]
         he = P[el] - P[sh]
@@ -219,9 +255,12 @@ class Retargeter:
         def solve(T, pole_hint):
             d_vec = T - S
             dirT = d_vec.normalized() if d_vec.length > 1e-6 else Vector((0, 0, -1))
-            # Roblox arms differ from human ones: reach the mapped hand position, but never bend more
-            # than the dancer does (a straight human arm stays straight)
-            d = min(max(reach * ext, min(d_vec.length, reach), abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
+            # Roblox arms have other proportions than human ones. Like an animator, keep the dancer's ELBOW
+            # ANGLE (the shape reads) and the shoulder->hand direction; the exact hand distance gives way.
+            # A relaxed arm keeps a slight bend unless the dancer's arm is really straight.
+            ext_r = ext if ext > 0.985 else min(ext, 0.96)
+            d = 0.75 * reach * ext_r + 0.25 * min(d_vec.length, reach * ext_r if ext_r < 0.96 else reach)
+            d = min(max(d, abs(l1 - l2) + 1e-3), l1 + l2 - 1e-3)
             a_ = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
             h_ = max(l1 * l1 - a_ * a_, 0.0) ** 0.5
             pole = pole_hint - dirT * pole_hint.dot(dirT)
@@ -527,6 +566,7 @@ class Retargeter:
         Rhd = frame(hx, hz * 0.5 + Rc.col[2] * 0.5)
         for b in ("TORSO", "UpTorso", "LowTorso", "HEAD"):
             self.pb[b].location = (0, 0, 0); self.pb[b].rotation_euler = (0, 0, 0)
+            self.pb[b].rotation_quaternion = (1, 0, 0, 0)
         self.vl.update()
         base = Vector((rootx, 0, self.torso_z))
         self.set_abs("TORSO", Rp, base)
@@ -673,7 +713,7 @@ def _close_loop(poses, keys):
 ARM_BONES = {"Left": ["FK_UpperArm.L", "FK_LowerArm.L", "FK_Hand.L"], "Right": ["FK_UpperArm.R", "FK_LowerArm.R", "FK_Hand.R"]}
 
 
-def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 6):
+def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 10):
     """Speed smoothing averages arm rotations and can pull a hand into the body. For each such frame,
     turn the upper arm a little at the shoulder so the point inside the body comes out (forearm and
     hand follow). Small turns keep the motion smooth; the speed limit is checked after every pass."""
@@ -730,31 +770,40 @@ def _repair_collisions(arm, sc, poses, raw_poses, keys, n, loop, passes: int = 6
                     fixes[k] = (sfx, R, f)
         if not fixes and not wrist_fix:
             break
-        trial = [dict(p) for p in cur]
-        for (k, sfx) in wrist_fix:
-            for kk, w in ((k, 0.7), (k - 1, 0.35), (k + 1, 0.35)):
-                if 0 <= kk < len(trial):
-                    nm = f"FK_Hand.{sfx}"
-                    q = trial[kk][nm].to_quaternion()
-                    m = q.slerp(Quaternion(), w).to_matrix().to_4x4(); m.translation = trial[kk][nm].translation
-                    trial[kk][nm] = m
-        for k, (sfx, R, f) in fixes.items():
-            sc.frame_set(keys[k] + 1)
-            b = pb[f"FK_UpperArm.{sfx}"]
-            for kk, w in ((k, 1.0), (k - 1, 0.5), (k + 1, 0.5)):
-                if not 0 <= kk < len(trial):
-                    continue
-                sc.frame_set(keys[kk] + 1)
-                M = b.matrix.copy()
-                Rw = Quaternion().slerp(R, w).to_matrix()
-                nm = (Rw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
-                b.matrix = nm
-                bpy.context.view_layer.update()
-                trial[kk][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
-        if loop:
-            _close_loop(trial, keys)
-        _write_keys(arm, sc, trial, keys, n)
-        if _part_speeds(arm, sc).max() >= 0.97:
+        def build(scale):
+            trial = [dict(p) for p in cur]
+            for (k, sfx) in wrist_fix:
+                for kk, w in ((k, 0.7), (k - 1, 0.35), (k + 1, 0.35)):
+                    if 0 <= kk < len(trial):
+                        nm = f"FK_Hand.{sfx}"
+                        q = trial[kk][nm].to_quaternion()
+                        m = q.slerp(Quaternion(), w * scale).to_matrix().to_4x4(); m.translation = trial[kk][nm].translation
+                        trial[kk][nm] = m
+            _write_keys(arm, sc, cur, keys, n)
+            for k, (sfx, R, f) in fixes.items():
+                b = pb[f"FK_UpperArm.{sfx}"]
+                for kk, w in ((k, 1.0), (k - 1, 0.5), (k + 1, 0.5)):
+                    if not 0 <= kk < len(trial):
+                        continue
+                    sc.frame_set(keys[kk] + 1)
+                    M = b.matrix.copy()
+                    Rw = Quaternion().slerp(R, w * scale).to_matrix()
+                    nm = (Rw @ M.to_3x3()).to_4x4(); nm.translation = M.translation
+                    b.matrix = nm
+                    bpy.context.view_layer.update()
+                    trial[kk][f"FK_UpperArm.{sfx}"] = b.matrix_basis.copy()
+                    b.matrix = M; bpy.context.view_layer.update()
+            if loop:
+                _close_loop(trial, keys)
+            _write_keys(arm, sc, trial, keys, n)
+            return trial
+        trial = None
+        for scale in (1.0, 0.5, 0.25):          # a smaller fix if the full one moves too fast
+            t_ = build(scale)
+            sp = _part_speeds(arm, sc).max()
+            if sp < 0.97:
+                trial = t_; break
+        if trial is None:
             break
         cur = trial
     _write_keys(arm, sc, cur, keys, n)
@@ -806,11 +855,16 @@ def _write_keys(arm, sc, poses, keys, n):
     for i, pose in zip(keys, poses):
         fr = i + 1
         for b in FK:
+            # quaternion keys (sign kept continuous): frames between keys always take the shortest turn;
+            # euler keys could swing the long way round near gimbal lock (arm "breaks" for a frame)
             pbn = arm.pose.bones[b]
+            pbn.rotation_mode = "QUATERNION"
             pbn.matrix_basis = pose[b]
-            e = pose[b].to_euler("XYZ", prev[b]) if b in prev else pose[b].to_euler("XYZ")
-            pbn.rotation_euler = e; prev[b] = e.copy()
-            pbn.keyframe_insert("rotation_euler", frame=fr)
+            q = pose[b].to_quaternion()
+            if b in prev and prev[b].dot(q) < 0:
+                q.negate()
+            pbn.rotation_quaternion = q; prev[b] = q.copy()
+            pbn.keyframe_insert("rotation_quaternion", frame=fr)
             if b == "TORSO":
                 pbn.keyframe_insert("location", frame=fr)
     for k in SWITCHES:

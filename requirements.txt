@@ -6,3 +6,5 @@ scipy==1.18.1
 PyYAML==6.0.3
 pillow==13.0.0
 yt-dlp[default,curl-cffi]
+onnxruntime==1.29.0
+tqdm
