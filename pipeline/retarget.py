@@ -744,8 +744,10 @@ class Retargeter:
         vh = RcT @ (P[wr] - Ch)
         over_body = abs(vh.x) < 1.1 * hw and -1.25 * tl < vh.z < 0.2 * tl
         behind = over_body and vh.y < -0.07
-        Ru, Rl, bend = self._hinge("arm" + side, u, f, Vector((0, 1, 0)), True, 100.0,
-                                   out_dir=Vector((-1, 0, 0)) if side == "L" else Vector((1, 0, 0)))
+        hkey = "arm" + side
+        hstate = (self.prev_front.get(hkey), self.prev_front.get(hkey + "_tw"))
+        odir = Vector((-1, 0, 0)) if side == "L" else Vector((1, 0, 0))
+        Ru, Rl, bend = self._hinge(hkey, u, f, Vector((0, 1, 0)), True, 100.0, out_dir=odir)
         Rf = Ru @ Rl
         # wrist: the dancer's hand bend, limited and smoothed (in the forearm's frame)
         Rh_rel = self.hand_bend(side, P, D, RcT, Rf, (wr, ix))
@@ -759,6 +761,35 @@ class Retargeter:
                     Rh2 = Rf @ Matrix.Identity(3).lerp(Rh_rel, k) if k else Rf
                     if not arm_hits(S, Ru, Rf, Rh2, Rlow):
                         Rh, hits = Rh2, set(); break
+            if hits and IK_DEPTH:
+                # keep the hand where the camera sees it, only move it forward (or back) out of the body:
+                # two-bone IK to the same wrist pushed in depth; shoulder AND elbow adapt
+                from r15body import BODIES
+                Jt = BODIES["tall"]["J"]
+                Lu = float(np.linalg.norm(Jt[S + "LowerArm"] - Jt[S + "UpperArm"]))
+                Lf = float(np.linalg.norm(Jt[S + "Hand"] - Jt[S + "LowerArm"]))
+                e0 = u.normalized() * Lu; w0 = e0 + f.normalized() * Lf
+                sgn = -1.0 if behind else 1.0
+                for kd in (0.12, 0.24, 0.36, 0.5, 0.65, 0.8, 1.0, 1.2):
+                    w1 = w0 + Vector((0, sgn * kd * Lu, 0))
+                    dist = min(w1.length, (Lu + Lf) * 0.999); dist = max(dist, abs(Lu - Lf) + 1e-3)
+                    dn = w1.normalized()
+                    pole = e0 - dn * e0.dot(dn)
+                    if pole.length < 1e-4:
+                        continue
+                    pole.normalize()
+                    ca = max(-1.0, min(1.0, (Lu * Lu + dist * dist - Lf * Lf) / (2 * Lu * dist)))
+                    e1 = dn * (Lu * ca) + pole * (Lu * math.sqrt(max(0.0, 1 - ca * ca)))
+                    u1, f1 = e1, dn * dist - e1
+                    self.prev_front[hkey], self.prev_front[hkey + "_tw"] = hstate
+                    Ru2, Rl2, _ = self._hinge(hkey, u1, f1, Vector((0, 1, 0)), True, 100.0, out_dir=odir)
+                    Rf2 = Ru2 @ Rl2; Rh2 = Rf2 @ Rh_rel
+                    if not arm_hits(S, Ru2, Rf2, Rh2, Rlow):
+                        Ru, Rf, Rh, hits = Ru2, Rf2, Rh2, set()
+                        break
+                if hits:      # nothing found: restore the hinge memory of the original solve
+                    self.prev_front[hkey], self.prev_front[hkey + "_tw"] = hstate
+                    self._hinge(hkey, u, f, Vector((0, 1, 0)), True, 100.0, out_dir=odir)
             if hits:
                 cands = ([q.to_matrix() for q in _ranked_cands(side, not behind, Rc.to_3x3(), Ru, Rf)]
                          if DEPTH_FIRST else self._arm_candidates(side, not behind))
@@ -890,6 +921,7 @@ SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
 SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
 SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
+IK_DEPTH = os.environ.get("ORNA_IK_DEPTH", "1") == "1"
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 

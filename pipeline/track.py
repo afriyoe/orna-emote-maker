@@ -220,7 +220,7 @@ def _detect_all(video: Path, model: Path):
                 crop = rgb[Y0:Y1, X0:X1]
                 for flip in (False, True):
                     c = np.ascontiguousarray(crop[:, ::-1] if flip else crop)
-                    cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv,
+                    cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv, W, H,
                                   (X0, Y0, X1 - X0, Y1 - Y0), flip)
                     if cands:
                         break
