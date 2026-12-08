@@ -1029,6 +1029,7 @@ def _solve(arm, W, rootx, depthf, keys, loop: bool):
         pitch = np.arctan2(-d[:, 2], np.hypot(d[:, 0], d[:, 1] * dep) + 1e-6)
         rt.pitch0[side] = float(np.percentile(pitch, 40))
     rt.contact = foot_contacts(W, _MOTION_I.get("I"), _MOTION_I.get("aspect", 0.5625))
+    _MOTION_I["contact"] = rt.contact
     for k, i in enumerate(keys):
         rt.cur_i = i
         rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
@@ -1728,7 +1729,142 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _mesh_repair(arm, sc, poses, keys, n, loop, passes=3)
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
+    poses = _foot_lock(arm, sc, poses, keys, n, loop)
     return arm, sc, softened
+
+
+FOOT_LOCK = os.environ.get("ORNA_FOOT_LOCK", "1") == "1"
+
+
+def _foot_lock(arm, sc, poses, keys, n, loop):
+    """Final footplant cleanup (Kovar et al., 'Footskate Cleanup for Motion Capture Editing'): every
+    stretch where the video shows a foot on the floor keeps that ankle at ONE spot (the mean of the
+    stretch), the leg re-solved by two-bone IK with the same knee direction; ends ease in/out. Runs after
+    all smoothing/repairs, which used to move planted feet again."""
+    contact = _MOTION_I.get("contact")
+    if contact is None or not FOOT_LOCK:
+        return poses
+    pb = arm.pose.bones
+    _write_keys(arm, sc, poses, keys, n)
+    nk = len(keys)
+    world = {s: [] for s in ("L", "R")}
+    for k, i in enumerate(keys):
+        sc.frame_set(i + 1)
+        for s in ("L", "R"):
+            world[s].append((pb[f"FK_UpperLeg.{s}"].head.copy(), pb[f"FK_LowerLeg.{s}"].head.copy(),
+                             pb[f"FK_Foot.{s}"].head.copy()))
+    out = [dict(p) for p in poses]
+    targets = {s: [None] * nk for s in ("L", "R")}
+    for s, j in (("L", 0), ("R", 1)):
+        on = [bool(contact[min(i, len(contact) - 1), j]) for i in keys]
+        # a 1-2 key gap inside a stance is a detection blink, not a step
+        for q in range(1, nk - 1):
+            if not on[q]:
+                a = q
+                while a < nk and not on[a]:
+                    a += 1
+                if q > 0 and on[q - 1] and a < nk and a - q <= 2:
+                    for r in range(q, a):
+                        on[r] = True
+        segs = []
+        k = 0
+        while k < nk:
+            if not on[k]:
+                k += 1; continue
+            e = k
+            while e + 1 < nk and on[e + 1]:
+                e += 1
+            if e - k + 1 >= 3:
+                segs.append((k, e))
+            k = e + 1
+        EASE = 2
+        for k, e in segs:
+            xs = [world[s][q][2] for q in range(k, e + 1)]
+            mx = sum(v.x for v in xs) / len(xs); my = sum(v.y for v in xs) / len(xs)
+            # the whole stance stands still; the blend in/out happens while the foot is in the air
+            for q in range(max(0, k - EASE), min(nk, e + EASE + 1)):
+                if k <= q <= e:
+                    u = 1.0
+                else:
+                    if targets[s][q] is not None:
+                        continue
+                    dq = (k - q) if q < k else (q - e)
+                    u = 1.0 - dq / (EASE + 1); u = u * u * (3 - 2 * u)
+                a = world[s][q][2]
+                targets[s][q] = Vector((a.x + (mx - a.x) * u, a.y + (my - a.y) * u, a.z))
+    hipw = (world["R"][0][0] - world["L"][0][0]).length
+    MB = _MeshBody(arm)
+    LL = [x for x in ("LeftUpperLeg", "LeftLowerLeg", "LeftFoot") if x in MB.parts]
+    RL = [x for x in ("RightUpperLeg", "RightLowerLeg", "RightFoot") if x in MB.parts]
+
+    def legs_cross():
+        if not LL or not RL:
+            return False
+        vl, pl = MB.merged(LL); vr, pr = MB.merged(RL)
+        return bool(MB.tree(vl, pl).overlap(MB.tree(vr, pr)))
+
+    for k, i in enumerate(keys):
+        todo = [s for s in ("L", "R") if targets[s][k] is not None]
+        if not todo:
+            continue
+        # never pull the two ankles closer than the planner allows (legs would pass through each other)
+        TL = targets["L"][k] or world["L"][k][2]; TR = targets["R"][k] or world["R"][k][2]
+        if Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
+            continue
+        sc.frame_set(i + 1)
+        for s in todo:
+            H, K0, A0 = world[s][k]
+            T = targets[s][k]
+            l1, l2 = (K0 - H).length, (A0 - K0).length
+            corr = T - A0
+            if corr.length < 1e-3:
+                continue
+            cap = 0.12 * (l1 + l2)                # only clean small skating; a real step is left alone
+            if corr.length > cap:
+                T = A0 + corr * (cap / corr.length)
+            d = T - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
+            dn = d.normalized()
+            pole = (K0 - H) - dn * (K0 - H).dot(dn)
+            if pole.length < 0.12 * l1:
+                # almost straight leg: knee direction is unreliable -> turn the whole leg rigidly
+                fb = pb[f"FK_Foot.{s}"]; Mf = fb.matrix.copy()
+                ub = pb[f"FK_UpperLeg.{s}"]; Mu = ub.matrix.copy()
+                Rr = (A0 - H).rotation_difference(T - H).to_matrix()
+                nm = (Rr @ Mu.to_3x3()).to_4x4(); nm.translation = Mu.translation
+                ub.matrix = nm; bpy.context.view_layer.update()
+                nf = Mf.to_3x3().to_4x4(); nf.translation = fb.matrix.translation
+                fb.matrix = nf; bpy.context.view_layer.update()
+                for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
+                    out[k][b] = pb[b].matrix_basis.copy()
+                continue
+            pole.normalize()
+            ca = (l1 * l1 + dist * dist - l2 * l2) / (2 * l1 * dist)
+            sa = max(0.0, 1 - ca * ca) ** 0.5
+            K = H + dn * (l1 * ca) + pole * (l1 * sa)
+            A = H + dn * dist
+            fb = pb[f"FK_Foot.{s}"]; Mf = fb.matrix.copy()
+            ub = pb[f"FK_UpperLeg.{s}"]; Mu = ub.matrix.copy()
+            Ru = (K0 - H).rotation_difference(K - H).to_matrix()
+            nm = (Ru @ Mu.to_3x3()).to_4x4(); nm.translation = Mu.translation
+            ub.matrix = nm; bpy.context.view_layer.update()
+            lb = pb[f"FK_LowerLeg.{s}"]; Ml = lb.matrix.copy()
+            cur = fb.head - lb.head
+            Rl = cur.rotation_difference(A - K).to_matrix()
+            nm = (Rl @ Ml.to_3x3()).to_4x4(); nm.translation = Ml.translation
+            lb.matrix = nm; bpy.context.view_layer.update()
+            nf = Mf.to_3x3().to_4x4(); nf.translation = fb.matrix.translation   # foot keeps its world turn
+            fb.matrix = nf; bpy.context.view_layer.update()
+            for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
+                out[k][b] = pb[b].matrix_basis.copy()
+        # the lock must not make the legs pass through each other: keep the unlocked pose then
+        if legs_cross():
+            for s in ("L", "R"):
+                for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
+                    out[k][b] = poses[k][b]
+    if loop:
+        _close_loop(out, keys)
+    _write_keys(arm, sc, out, keys, n)
+    return out
 
 
 PART2FK = {"LowerTorso": "LowTorso", "UpperTorso": "UpTorso", "Head": "HEAD"}
