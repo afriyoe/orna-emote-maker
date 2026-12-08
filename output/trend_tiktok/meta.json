@@ -1,15 +1,14 @@
 {
   "name": "trend_tiktok",
   "video": "input/trend_tiktok.mp4",
-  "created": "2026-12-08 07:00 WIB",
+  "created": "2026-12-08 08:16 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@thayasyahla/video/7709729846829632775",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
-    "geser_badan": 0.3,
+    "geser_badan": 0.6,
     "kedalaman": 0.55
   },
   "segment": {
@@ -19,12 +18,13 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 11.4,
-  "tracked_ratio": 0.965,
+  "tracked_ratio": 0.962,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
   "kaki_terlihat": {
     "L": 0.74,
-    "R": 0.73
+    "R": 0.74,
+    "naik_turun_cm": 10.5
   },
   "turns_repaired": [],
   "validation": {
@@ -35,17 +35,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.828,
+        "value": 0.81,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.233,
+        "value": 0.629,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,

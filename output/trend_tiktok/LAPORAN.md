@@ -9,7 +9,6 @@
 - Diambil dari detik **1.9 – 11.4** (otomatis (bagian paling aktif))
 - Panjang emote: **9.47 detik** (285 frame, 30 fps)
 - Orang yang diambil: **terbesar**
-- Sumber: https://www.tiktok.com/@thayasyahla/video/7709729846829632775
 - Orang terlacak di 96% frame video
 
 ## Validasi emote Roblox
@@ -17,8 +16,8 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.828 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.233 | sekecil mungkin (< 1.0) | ✅ |
+| Gerak tercepat (stud/frame) | 0.81 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.629 | sekecil mungkin (< 1.0) | ⚠️ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 
 ## File
@@ -35,4 +34,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-08 07:00 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-08 08:16 WIB · Blender 5.2.1 LTS_
