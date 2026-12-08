@@ -1,15 +1,16 @@
 {
   "name": "tes_tiktok_dance",
   "video": "input/tes_tiktok_dance.mp4",
-  "created": "2026-12-08 06:53 WIB",
+  "created": "2026-12-08 08:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
     "mulai": 14.5,
     "durasi": 9.5,
     "loop": true,
-    "geser_badan": 0.3,
-    "kedalaman": 0.55
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
   },
   "segment": {
     "start_s": 14.5,
@@ -18,12 +19,13 @@
     "mode": "manual"
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 0.936,
+  "tracked_ratio": 0.939,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "kaki_terlihat": {
     "L": 0.97,
-    "R": 1.0
+    "R": 0.99,
+    "naik_turun_cm": 6.1
   },
   "turns_repaired": [],
   "validation": {
@@ -34,17 +36,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.748,
+        "value": 0.857,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 2
+        "dihaluskan_otomatis": 24
       },
       "geser_badan_maks_stud": {
-        "value": 0.186,
+        "value": 0.797,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
