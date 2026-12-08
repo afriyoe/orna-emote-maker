@@ -1,6 +1,7 @@
 """Decide which videos in input/ the workflow should process. Writes .work/videos.txt."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -105,6 +106,9 @@ def main() -> int:
     if out:
         with open(out, "a", encoding="utf-8") as f:
             f.write(f"count={len(vids)}\nnames={names}\n")
+            # one parallel job per video (GitHub Actions matrix)
+            items = [{"file": str(v.relative_to(ROOT)) if v.is_absolute() else str(v), "name": slugify(v.stem)} for v in vids]
+            f.write(f"matrix={json.dumps({'include': items})}\n")
     print(f"{len(vids)} video akan diproses: {', '.join(v.name for v in vids) or '-'}")
     return 0
 

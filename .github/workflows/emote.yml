@@ -54,10 +54,14 @@ env:
   RTM_URL: https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip
 
 jobs:
-  emote:
-    name: Proses video
+  plan:
+    name: Cari video
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 10
+    outputs:
+      count: ${{ steps.find.outputs.count }}
+      names: ${{ steps.find.outputs.names }}
+      matrix: ${{ steps.find.outputs.matrix }}
     steps:
       - name: Ambil isi repo
         uses: actions/checkout@v4
@@ -68,8 +72,6 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
-          cache: pip
-          cache-dependency-path: requirements.txt
 
       - name: Install PyYAML (untuk mencari video)
         run: python -m pip install --quiet PyYAML==6.0.3
@@ -84,8 +86,29 @@ jobs:
           INPUT_ULANG_SEMUA: ${{ inputs.ulang_semua }}
         run: python pipeline/find_videos.py
 
+  emote:
+    # one machine per video, all at the same time
+    name: Proses ${{ matrix.name }}
+    needs: plan
+    if: needs.plan.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 10
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - name: Ambil isi repo
+        uses: actions/checkout@v4
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
       - name: Install paket sistem (ffmpeg, OpenGL untuk render)
-        if: steps.find.outputs.count != '0'
         timeout-minutes: 20
         run: |
           # server paket kadang lambat/macet: batasi waktu dan coba ulang
@@ -100,14 +123,12 @@ jobs:
           exit 1
 
       - name: Cache model pose & add-on exporter
-        if: steps.find.outputs.count != '0'
         uses: actions/cache@v4
         with:
           path: .cache
           key: orna-cache-${{ env.ADDON_REF }}-v2
 
       - name: Download model pose & add-on (kalau belum ada di cache)
-        if: steps.find.outputs.count != '0'
         run: |
           mkdir -p .cache
           if [ ! -s .cache/pose_landmarker_heavy.task ]; then
@@ -126,14 +147,12 @@ jobs:
           ls -la .cache
 
       - name: Install library Python (Blender, MediaPipe, dll.)
-        if: steps.find.outputs.count != '0'
         run: |
           python -m pip install --quiet -r requirements.txt
           python -m pip install --quiet --no-deps rtmlib==0.0.16
 
       - name: Buat emote
         id: run
-        if: steps.find.outputs.count != '0'
         continue-on-error: true
         env:
           INPUT_ORANG: ${{ inputs.orang }}
@@ -141,56 +160,89 @@ jobs:
           INPUT_DURASI: ${{ inputs.durasi }}
           INPUT_LOOP: ${{ inputs.loop }}
           INPUT_RIG: ${{ inputs.rig }}
-        run: python pipeline/run.py --list .work/videos.txt --from-env
+        run: |
+          mkdir -p .work
+          printf '%s\n' "${{ matrix.file }}" > .work/videos.txt
+          python pipeline/run.py --list .work/videos.txt --from-env
 
-      - name: Perbarui video promo (untuk emote yang punya folder promo/)
-        if: steps.find.outputs.count != '0'
+      - name: Perbarui video promo (kalau emote ini punya folder promo/)
         continue-on-error: true
         run: |
-          todo=""
-          for n in ${{ steps.find.outputs.names }}; do
-            if [ -d "promo/$n" ] && [ -f "output/$n/meta.json" ]; then todo="$todo $n"; fi
-          done
-          if [ -n "$todo" ]; then python pipeline/promo.py $todo; else echo "Tidak ada promo untuk diperbarui."; fi
-
-      - name: Perbarui dashboard
-        if: steps.find.outputs.count != '0'
-        run: python pipeline/dashboard.py ${{ steps.find.outputs.names }}
+          n="${{ matrix.name }}"
+          if [ -d "promo/$n" ] && [ -f "output/$n/meta.json" ]; then python pipeline/promo.py "$n"; else echo "Tidak ada promo untuk diperbarui."; fi
 
       - name: Simpan hasil ke repo
-        if: steps.find.outputs.count != '0'
         run: |
+          n="${{ matrix.name }}"
           git config user.name "orna-emote-bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add output README.md input
+          git add "output/$n" input
+          [ -d "promo/$n" ] && git add "promo/$n" || true
           if git diff --cached --quiet; then
             echo "Tidak ada perubahan untuk disimpan."
             exit 0
           fi
-          git commit -m "Emote: ${{ steps.find.outputs.names }}"
-          for i in 1 2 3 4 5; do
+          git commit -m "Emote: $n"
+          # other videos are being saved at the same time: rebase and retry
+          for i in 1 2 3 4 5 6 7 8; do
             if git push; then exit 0; fi
-            echo "Push ditolak, coba sinkron ulang ($i)..."
-            git pull --rebase --strategy-option=theirs || true
-            sleep $((i * 5))
+            echo "Push ditolak, sinkron ulang ($i)..."
+            git pull --rebase --strategy-option=theirs || { git rebase --abort || true; git pull --rebase || true; }
+            sleep $((i * 3 + RANDOM % 5))
           done
           echo "::error::Gagal menyimpan hasil ke repo"
           exit 1
 
       - name: Upload hasil (download cepat dari halaman Actions)
-        if: steps.find.outputs.count != '0'
         uses: actions/upload-artifact@v4
         with:
-          name: emote-${{ github.run_number }}
+          name: emote-${{ github.run_number }}-${{ matrix.name }}
           path: |
-            output/*/ORNA_*.rbxanim
-            output/*/ORNA_*.blend
-            output/*/preview.mp4
-            output/*/LAPORAN.md
+            output/${{ matrix.name }}/ORNA_*.rbxanim
+            output/${{ matrix.name }}/ORNA_*.blend
+            output/${{ matrix.name }}/preview.mp4
+            output/${{ matrix.name }}/LAPORAN.md
           retention-days: 30
+          if-no-files-found: ignore
 
-      - name: Tandai gagal kalau ada video yang gagal
-        if: steps.find.outputs.count != '0' && steps.run.outcome == 'failure'
+      - name: Tandai gagal kalau video ini gagal
+        if: steps.run.outcome == 'failure'
         run: |
-          echo "::error::Ada video yang gagal diproses. Buka output/<nama>/LAPORAN.md untuk penyebabnya."
+          echo "::error::Video ${{ matrix.name }} gagal diproses. Buka output/${{ matrix.name }}/LAPORAN.md untuk penyebabnya."
+          exit 1
+
+  dashboard:
+    name: Perbarui daftar emote
+    needs: [plan, emote]
+    if: always() && needs.plan.outputs.count != '0'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Ambil isi repo (terbaru)
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Siapkan Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Perbarui README dashboard
+        run: |
+          python -m pip install --quiet PyYAML==6.0.3
+          python pipeline/dashboard.py ${{ needs.plan.outputs.names }}
+
+      - name: Simpan
+        run: |
+          git config user.name "orna-emote-bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          if git diff --cached --quiet; then echo "README tidak berubah."; exit 0; fi
+          git commit -m "Dashboard: ${{ needs.plan.outputs.names }}"
+          for i in 1 2 3 4 5; do
+            if git push; then exit 0; fi
+            git pull --rebase --strategy-option=theirs || true
+            sleep $((i * 4))
+          done
           exit 1
