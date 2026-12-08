@@ -873,7 +873,8 @@ class Retargeter:
                 Rp = Matrix.Rotation(a - math.copysign(lim, a), 3, "Z") @ Rp.to_3x3()
         hx = P[8] - P[7]
         hz = hx.cross(P[0] - (P[7] + P[8]) / 2).normalized()
-        Rhd = frame(hx, hz * 0.5 + Rc.col[2] * 0.5)
+        # the head follows the face (nods / tilts read from the video were halved by a 50% chest blend)
+        Rhd = frame(hx, hz * HEAD_FOLLOW + Rc.col[2] * (1 - HEAD_FOLLOW))
         for b in ("TORSO", "UpTorso", "LowTorso", "HEAD"):
             self.pb[b].location = (0, 0, 0); self.pb[b].rotation_euler = (0, 0, 0)
             self.pb[b].rotation_quaternion = (1, 0, 0, 0)
@@ -923,6 +924,7 @@ SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
 IK_DEPTH = os.environ.get("ORNA_IK_DEPTH", "1") == "1"
 IK_MESH = os.environ.get("ORNA_IK_MESH", "1") == "1"
+HEAD_FOLLOW = float(os.environ.get("ORNA_HEAD_FOLLOW", "0.8"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
