@@ -922,6 +922,7 @@ SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
 SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
 IK_DEPTH = os.environ.get("ORNA_IK_DEPTH", "1") == "1"
+IK_MESH = os.environ.get("ORNA_IK_MESH", "1") == "1"
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
@@ -1405,7 +1406,7 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                 Rf_ = Rc.transposed() @ _part_rot(pb, f"FK_LowerArm.{sfx}")
                 Rh_ = Rc.transposed() @ _part_rot(pb, f"FK_Hand.{sfx}")
                 Rlow_ = Rc.transposed() @ _part_rot(pb, "LowTorso")
-                if IK_DEPTH:
+                if IK_MESH:
                     # first: the hand stays where the camera sees it and only comes forward (two-bone IK)
                     sv = pb[f"FK_UpperArm.{sfx}"].head.copy(); ev = pb[f"FK_LowerArm.{sfx}"].head.copy()
                     wv = pb[f"FK_Hand.{sfx}"].head.copy()
@@ -1514,7 +1515,7 @@ def _mesh_repair(arm, sc, poses, keys, n, loop, passes: int = 10):
                 trial[kk][f"FK_Hand.{sfx}"] = b.matrix_basis.copy()
                 b.matrix = M; bpy.context.view_layer.update()
         for (k, sfx), (Qu, Qf, kd) in sorted(ik_fix.items(), key=lambda kv: kv[1][2]):
-            for dk, w in spread:
+            for dk, w in ((0, 1.0),):          # IK turns can be large: only on its own key (neighbours solve their own)
                 kk = k + dk
                 if not 0 <= kk < len(trial) or done.get((kk, "ik" + sfx), -1) > kd * w:
                     continue
@@ -2303,6 +2304,11 @@ def main(argv=None):
     ap.add_argument("--export-rig", type=Path, default=None, help="standard R15 rig to bake the .rbxanim on")
     a = ap.parse_args(argv)
     a.outdir.mkdir(parents=True, exist_ok=True)
+    global IK_DEPTH
+    if "R15" in Path(a.rig).name and os.environ.get("ORNA_IK_DEPTH") is None:
+        # the blocky rig's real head/chest meshes are bigger than the simple test body the solve uses:
+        # pushing hands in there left them inside; on Rthro the solve-time push is a clear win
+        IK_DEPTH = False
     arm, sc, softened = retarget(a.rig, a.motion, f"ORNA_{a.name}")
     checks, pos, names = validate(arm, sc)
     checks["gerak_tercepat_stud_per_frame"]["dihaluskan_otomatis"] = softened
