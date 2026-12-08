@@ -820,8 +820,12 @@ class Retargeter:
         D = lambda v: Vector((v.x, v.y * depth, v.z))  # noqa: E731
         Lh, Rh, Ls, Rs = P[23], P[24], P[11], P[12]
         spine = (Ls + Rs) / 2 - (Lh + Rh) / 2
-        Rp = frame(Rh - Lh, spine.normalized() * 0.3 + UP * 0.7)
-        Rc = frame(Rs - Ls, D(spine))
+        # the spine's forward/back lean is read well from the video (unlike arm depth), so it is not
+        # flattened like the arms are; official Roblox dances lean the torso ~25 deg (p90), ours were ~10
+        sd = max(depth, SPINE_DEPTH)
+        spine_d = Vector((spine.x, spine.y * sd, spine.z))
+        Rp = frame(Rh - Lh, spine_d.normalized() * PELVIS_FOLLOW + UP * (1 - PELVIS_FOLLOW))
+        Rc = frame(Rs - Ls, spine_d)
         # a waist can't twist half a turn: during spins (or hips hidden at the bottom of the video) the
         # pelvis turns with the chest, keeping at most 50 deg of twist between them
         cx_, px_ = Rc.col[0].to_3d(), Rp.col[0].to_3d()
@@ -863,6 +867,8 @@ class Retargeter:
             self.prev_basis[b] = self.pb[b].matrix_basis.copy()
 
 
+SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "0.9"))
+PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 

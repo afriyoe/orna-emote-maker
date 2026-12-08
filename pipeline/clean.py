@@ -15,6 +15,8 @@ import json
 import sys
 from pathlib import Path
 
+import os
+
 import numpy as np
 from scipy.signal import savgol_filter
 
@@ -398,7 +400,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
     hidden_fixed = bridge_hidden_arms(W, I)
-    anchor_limbs(W, I, Wd, Hd)
+    anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "0.6")))
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
     turns = repair_turns(W, depthf, st.kedalaman)
