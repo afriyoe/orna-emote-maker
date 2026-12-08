@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_03",
   "video": "input/orna_emote_viral_03.mp4",
-  "created": "2026-12-08 08:00 WIB",
+  "created": "2026-12-08 10:16 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -9,18 +9,20 @@
     "durasi": 9.5,
     "loop": true,
     "geser_badan": 0.6,
-    "kedalaman": 0.55
+    "kedalaman": 0.55,
+    "rig": "blocky"
   },
   "segment": {
-    "start_s": 3.9,
-    "end_s": 13.4,
+    "start_s": 4.2,
+    "end_s": 13.7,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 14.43,
-  "tracked_ratio": 0.975,
+  "tracked_ratio": 0.972,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 169,
   "kaki_terlihat": {
     "L": 0.8,
     "R": 0.76,
@@ -35,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 1.626,
+        "value": 0.968,
         "limit": "< 1.0",
-        "ok": false,
-        "warn": false,
-        "dihaluskan_otomatis": 24
+        "ok": true,
+        "warn": true,
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.442,
+        "value": 0.511,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -50,6 +52,24 @@
       "sambungan_loop_derajat": {
         "value": 0.0,
         "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "siku_terbalik_persen": {
+        "value": 0.0,
+        "limit": "0 (siku menekuk ke belakang)",
+        "ok": true,
+        "warn": false
+      },
+      "siku_miring_persen": {
+        "value": 0.0,
+        "limit": "kecil (siku menekuk ke samping)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_badan_persen": {
+        "value": 2.8,
+        "limit": "kecil (lengan masuk ke badan)",
         "ok": true,
         "warn": false
       }

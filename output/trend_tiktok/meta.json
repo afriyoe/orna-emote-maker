@@ -1,7 +1,7 @@
 {
   "name": "trend_tiktok",
   "video": "input/trend_tiktok.mp4",
-  "created": "2026-12-08 08:16 WIB",
+  "created": "2026-12-08 10:35 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -9,7 +9,8 @@
     "durasi": 9.5,
     "loop": true,
     "geser_badan": 0.6,
-    "kedalaman": 0.55
+    "kedalaman": 0.55,
+    "rig": "blocky"
   },
   "segment": {
     "start_s": 1.9,
@@ -18,12 +19,13 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 11.4,
-  "tracked_ratio": 0.962,
+  "tracked_ratio": 0.965,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 263,
   "kaki_terlihat": {
     "L": 0.74,
-    "R": 0.74,
+    "R": 0.73,
     "naik_turun_cm": 10.5
   },
   "turns_repaired": [],
@@ -35,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.81,
+        "value": 0.819,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.629,
+        "value": 0.706,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": true
@@ -50,6 +52,24 @@
       "sambungan_loop_derajat": {
         "value": 0.0,
         "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "siku_terbalik_persen": {
+        "value": 0.0,
+        "limit": "0 (siku menekuk ke belakang)",
+        "ok": true,
+        "warn": false
+      },
+      "siku_miring_persen": {
+        "value": 0.0,
+        "limit": "kecil (siku menekuk ke samping)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_badan_persen": {
+        "value": 1.1,
+        "limit": "kecil (lengan masuk ke badan)",
         "ok": true,
         "warn": false
       }
