@@ -44,7 +44,7 @@ class Settings:
     loop: bool = True
     geser_badan: float = 0.6
     kedalaman: float = 0.55
-    rig: str = "blocky"
+    rig: str = "rthro"
 
     def validated(self) -> "Settings":
         s = Settings(**asdict(self))
@@ -69,7 +69,7 @@ class Settings:
         if isinstance(s.loop, str):
             s.loop = s.loop.strip().lower() in ("true", "ya", "yes", "1", "on")
         s.loop = bool(s.loop)
-        s.rig = str(s.rig or "blocky").strip().lower().replace(" ", "_").replace("-", "_")
+        s.rig = str(s.rig or "rthro").strip().lower().replace(" ", "_").replace("-", "_")
         s.rig = RIG_ALIASES.get(s.rig, s.rig)
         if s.rig not in RIGS:
             raise SettingsError(f"'rig' harus salah satu dari {sorted(RIGS)}, bukan '{self.rig}'")

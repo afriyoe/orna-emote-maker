@@ -33,7 +33,7 @@ on:
       rig:
         description: "Body rig"
         type: choice
-        options: ["ikuti pengaturan", "blocky", "rthro", "rthro_slender"]
+        options: ["ikuti pengaturan", "rthro", "blocky", "rthro_slender"]
         default: "ikuti pengaturan"
       ulang_semua:
         description: "Proses ulang SEMUA video di input/"

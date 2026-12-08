@@ -30,7 +30,7 @@ geser_badan: 0.6
 kedalaman: 0.55
 
 # Body rig untuk membuat gerakan (putaran sendi dihitung sesuai proporsi badan ini):
+#   rthro         = (default) manekin resmi Roblox (proporsi manusia, avatar tinggi)
 #   blocky        = R15 blocky klasik
-#   rthro         = manekin resmi Roblox (proporsi manusia, avatar tinggi)
 #   rthro_slender = manekin resmi Roblox versi ramping
-rig: blocky
+rig: rthro
