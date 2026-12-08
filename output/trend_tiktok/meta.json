@@ -1,7 +1,7 @@
 {
   "name": "trend_tiktok",
   "video": "input/trend_tiktok.mp4",
-  "created": "2026-12-08 21:02 WIB",
+  "created": "2026-12-08 22:15 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -22,11 +22,11 @@
   "tracked_ratio": 0.994,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 28,
+  "tangan_tertutup_diisi_frame": 27,
   "kaki_terlihat": {
-    "L": 0.77,
-    "R": 0.8,
-    "naik_turun_cm": 1.3
+    "L": 0.79,
+    "R": 0.82,
+    "naik_turun_cm": 2.2
   },
   "turns_repaired": [],
   "validation": {
@@ -37,14 +37,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.756,
+        "value": 0.817,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.379,
+        "value": 0.538,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -56,7 +56,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.32,
+        "value": 1.24,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -76,13 +76,11 @@
         "detail": {}
       },
       "terpelintir_persen": {
-        "value": 2.1,
+        "value": 0.0,
         "limit": "0 (lengan/kaki berputar di porosnya)",
         "ok": true,
-        "warn": true,
-        "detail": {
-          "RightUpperArm": 2.1
-        }
+        "warn": false,
+        "detail": {}
       },
       "siku_lutut_salah_persen": {
         "value": 0.0,
@@ -92,18 +90,18 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.7,
+        "value": 1.1,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
         "detail": {
-          "RightHand": 0.7,
-          "RightLowerArm": 0.4,
-          "RightUpperArm": 0.4
+          "LeftHand": 0.7,
+          "LeftLowerArm": 0.4,
+          "LeftUpperArm": 1.1
         }
       },
       "frame_bermasalah_persen": {
-        "value": 2.5,
+        "value": 1.4,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
