@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-09 12:42 WIB",
+  "created": "2026-12-09 13:15 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,13 +13,13 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 0.27,
-    "end_s": 9.03,
-    "frames": 263,
+    "start_s": 0.3,
+    "end_s": 9.17,
+    "frames": 266,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.566,
-      "jarak_pose_sesudah": 0.139
+      "jarak_pose_sebelum": 0.568,
+      "jarak_pose_sesudah": 0.129
     }
   },
   "video_seconds": 12.27,
@@ -28,7 +28,7 @@
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 5,
   "kaki_terlihat": {
-    "L": 0.99,
+    "L": 1.0,
     "R": 1.0,
     "naik_turun_cm": 1.1
   },
@@ -47,28 +47,28 @@
     }
   ],
   "varian": {
-    "dipilih": "halus",
+    "dipilih": "asli",
     "skor": {
-      "halus": 3.42,
-      "asli": 3.38
+      "halus": 5.91,
+      "asli": 1.6600000000000001
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 8.73,
+        "value": 8.83,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.811,
+        "value": 0.822,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.425,
+        "value": 0.399,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -80,7 +80,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.31,
+        "value": 1.12,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -107,52 +107,46 @@
         "detail": {}
       },
       "siku_lutut_salah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (menekuk ke arah salah)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightLowerLeg": 0.4
-        }
+        "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.8,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightFoot": 0.8,
-          "RightLowerLeg": 0.8,
-          "RightUpperLeg": 0.8
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.1,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 11.6,
+        "value": 8.3,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 53.0,
-          "1-2": 0.0,
+          "0-1": 37.0,
+          "1-2": 10.0,
           "2-3": 0.0,
           "3-4": 10.0,
-          "4-5": 10.0,
+          "4-5": 0.0,
           "5-6": 0.0,
-          "6-7": 20.0,
+          "6-7": 13.0,
           "7-8": 0.0,
-          "8-9": 4.0
+          "8-9": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 263,
-      "seconds": 8.733
+      "keyframes": 266,
+      "seconds": 8.833
     },
     "blender": "5.2.1 LTS"
   }
