@@ -35,6 +35,12 @@ def frame(xv: Vector, zv: Vector) -> Matrix:
     return Matrix((x, y, z)).transposed()
 
 
+def frame_x(xv: Vector, zv: Vector) -> Matrix:
+    """Like frame() but the x axis (e.g. the hip line) is kept exactly and 'up' adapts to it."""
+    x = xv.normalized(); z = (zv - x * zv.dot(x)).normalized(); y = z.cross(x)
+    return Matrix((x, y, z)).transposed()
+
+
 _CORR: dict = {}
 FK2DEF = {"UpTorso": "UpperTorso", "LowTorso": "LowerTorso", "HEAD": "Head"}
 for _s, _S in (("L", "Left"), ("R", "Right")):
@@ -467,8 +473,8 @@ class Retargeter:
         tmin = min(tgt["L"].z, tgt["R"].z)
         drop = self.rest_leg_h - (H0 - tmin)
         cap = CROUCH_CAP * leg
-        if drop > 0.3 * cap:
-            soft = 0.3 * cap + 0.7 * cap * math.tanh((drop - 0.3 * cap) / (0.7 * cap))
+        if drop > CROUCH_SOFT * cap:
+            soft = CROUCH_SOFT * cap + (1 - CROUCH_SOFT) * cap * math.tanh((drop - CROUCH_SOFT * cap) / ((1 - CROUCH_SOFT) * cap))
             for s in tgt:
                 tgt[s] = tgt[s] - Vector((0, 0, drop - soft))
         # keep the ankles apart (legs crossing through each other look broken)
@@ -860,7 +866,13 @@ class Retargeter:
         # flattened like the arms are; official Roblox dances lean the torso ~25 deg (p90), ours were ~10
         sd = max(depth, SPINE_DEPTH)
         spine_d = Vector((spine.x, spine.y * sd, spine.z))
-        Rp = frame(Rh - Lh, spine_d.normalized() * PELVIS_FOLLOW + UP * (1 - PELVIS_FOLLOW))
+        # hips: the hip LINE from the video sets the side tilt (one hip up) - it used to be squared to a
+        # mostly-vertical 'up', which threw the hip sway away (ours ~10 deg vs ~26 deg in UGC dances)
+        pel_up = spine_d.normalized() * PELVIS_FOLLOW + UP * (1 - PELVIS_FOLLOW)
+        hl = Rh - Lh
+        if HIP_ROLL < 1.0:   # partial: blend the hip line's vertical part
+            hl = Vector((hl.x, hl.y, hl.z * HIP_ROLL))
+        Rp = frame_x(hl, pel_up) if HIP_ROLL > 0 else frame(Rh - Lh, pel_up)
         Rc = frame(Rs - Ls, spine_d)
         # a waist can't twist half a turn: during spins (or hips hidden at the bottom of the video) the
         # pelvis turns with the chest, keeping at most 50 deg of twist between them
@@ -917,7 +929,8 @@ SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "0.9"))
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
 LEG_DEPTH_MUL = float(os.environ.get("ORNA_LEG_DEPTH_MUL", "1.0"))
-CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.22"))
+CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.3"))
+CROUCH_SOFT = float(os.environ.get("ORNA_CROUCH_SOFT", "0.5"))
 SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
 SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
 SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
@@ -925,6 +938,7 @@ ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
 IK_DEPTH = os.environ.get("ORNA_IK_DEPTH", "1") == "1"
 IK_MESH = os.environ.get("ORNA_IK_MESH", "1") == "1"
 HEAD_FOLLOW = float(os.environ.get("ORNA_HEAD_FOLLOW", "0.8"))
+HIP_ROLL = float(os.environ.get("ORNA_HIP_ROLL", "0.7"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 

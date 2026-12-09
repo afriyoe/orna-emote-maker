@@ -53,6 +53,9 @@ def to_blender(world: np.ndarray) -> np.ndarray:
     return np.stack([-world[..., 0], -world[..., 2], -world[..., 1]], axis=-1)
 
 
+SWAY_SPLIT = os.environ.get("ORNA_SWAY_SPLIT", "1") == "1"
+ROOTX_MAX = float(os.environ.get("ORNA_ROOTX_MAX", "0.55"))
+LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
 LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
 
 
@@ -93,7 +96,15 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
             inside = (px[:, b, 0] > tx0 - 0.05 * (tx1 - tx0)) & (px[:, b, 0] < tx1 + 0.05 * (tx1 - tx0)) & \
                      (px[:, b, 1] > ty0) & (px[:, b, 1] < ty1)
             sign = np.where(inside & (sign < 0) & (conf < 0.5), 1.0, sign)
+        if a in (23, 24) and LEG_SIGN_PRIOR:
+            # a bending knee comes forward: unsure thigh depth -> knee in front of the hip
+            sign = np.where(conf < 0.5, 1.0, sign)
+        if a in (25, 26) and LEG_SIGN_PRIOR:
+            # ...and the shin goes back down to the ankle
+            sign = np.where(conf < 0.5, -1.0, sign)
         keep = np.minimum(1.0, 0.6 + 0.4 * conf / 0.25) * depth_keep
+        if a in (23, 24, 25, 26) and LEG_SIGN_PRIOR:
+            keep = np.maximum(keep, 0.9 * depth_keep)     # the sign is anatomical, so the amount can stay
         dep = np.sqrt(np.maximum(L * L - pl * pl, 0.0)) * keep
         vec = np.stack([planar[:, 0], sign * dep, planar[:, 1]], axis=-1)
         vec *= (L / np.maximum(np.linalg.norm(vec, axis=-1), 1e-9))[:, None]
@@ -435,14 +446,27 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     sh = (I[:, 11, :2] + I[:, 12, :2]) / 2
     torso_px = np.median(np.hypot((sh[:, 0] - hip[:, 0]) * Wd, (sh[:, 1] - hip[:, 1]) * Hd))
     scale = RIGS[st.rig]["torso_len"] / max(torso_px, 1.0)
-    rootx = -(hip[:, 0] - hip[c0, 0]) * Wd * scale  # image right = character's -X side
+    # Sideways motion has two parts: the whole body travelling (feet move too) and the hips swaying over
+    # the feet (weight shift). Only travel is damped (an emote has to stay in place); the sway is the
+    # dance itself and is kept in full - damping both made hip-sway dances look stiff.
+    ank = (I[:, 27, :2] + I[:, 28, :2]) / 2
+    feet_ok = (I[:, 27, 1] < 0.95) & (I[:, 28, 1] < 0.95) & (np.minimum(I[:, 27, 3], I[:, 28, 3]) > 0.3)
+    if SWAY_SPLIT and feet_ok.mean() > 0.6:
+        fx = np.interp(np.arange(len(I)), np.flatnonzero(feet_ok), ank[feet_ok, 0])
+        if len(fx) > 31:
+            fx = savgol_filter(fx, 31, 2)                       # where the feet are (slow)
+        travel = (fx - fx[c0]) * Wd * scale
+        sway = ((hip[:, 0] - fx) - (hip[c0, 0] - fx[c0])) * Wd * scale
+        rootx = -(travel * st.geser_badan + sway)
+    else:
+        rootx = -(hip[:, 0] - hip[c0, 0]) * Wd * scale * st.geser_badan  # image right = character's -X side
     if len(rootx) > 15:
         rootx = savgol_filter(rootx, 15, 2)
     rootx = rootx - rootx[c0]
     if st.loop:
         loop_blend(rootx, c0, c1, 0.0)
-    # Roblox: the root must stay near its start -> soft limit (keeps the shape of the sway, max ~0.45 stud)
-    rootx = 0.45 * np.tanh(rootx * st.geser_badan / 0.45)
+    # Roblox: the root must stay near its start -> soft limit (keeps the shape of the sway)
+    rootx = ROOTX_MAX * np.tanh(rootx / ROOTX_MAX)
 
     U2, g2 = unwrap_yaw(W)
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])
