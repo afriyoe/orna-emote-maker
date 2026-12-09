@@ -1,7 +1,7 @@
 {
   "name": "dance_viral_lidspamm",
   "video": "input/dance_viral_lidspamm.mp4",
-  "created": "2026-12-09 17:28 WIB",
+  "created": "2026-12-09 17:35 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 273,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.69,
-      "jarak_pose_sesudah": 0.309
+      "jarak_pose_sebelum": 0.688,
+      "jarak_pose_sesudah": 0.305
     }
   },
   "video_seconds": 15.0,
@@ -43,8 +43,8 @@
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 3.92,
-      "asli": 2.6000000000000005
+      "halus": 2.8200000000000003,
+      "asli": 2.43
     }
   },
   "validation": {
@@ -55,14 +55,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.824,
+        "value": 0.826,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.538,
+        "value": 0.53,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -74,18 +74,21 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.83,
+        "value": 1.78,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.7,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "RightHand~RightUpperLeg": 0.4,
+          "RightHand~RightUpperLeg": 0.7,
+          "RightLowerArm~UpperTorso": 0.4,
+          "RightLowerArm~LowerTorso": 0.4,
+          "LeftHand~LeftUpperLeg": 0.4,
           "LeftLowerLeg~RightFoot": 0.4
         }
       },
@@ -124,7 +127,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 12.0,
+        "value": 10.4,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -133,8 +136,8 @@
           "1-2": 10.0,
           "2-3": 0.0,
           "3-4": 10.0,
-          "4-5": 30.0,
-          "5-6": 43.0,
+          "4-5": 27.0,
+          "5-6": 33.0,
           "6-7": 7.0,
           "7-8": 0.0,
           "8-9": 3.0,
