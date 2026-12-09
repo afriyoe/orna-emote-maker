@@ -14,15 +14,15 @@
     "frames": 271,
     "mode": "manual",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.525,
-      "jarak_pose_sesudah": 0.44
+      "jarak_pose_sebelum": 0.629,
+      "jarak_pose_sesudah": 0.469
     }
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 0.97,
+  "tracked_ratio": 0.976,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 1,
+  "tangan_tertutup_diisi_frame": 7,
   "kaki_terlihat": {
     "L": 0.98,
     "R": 1.0,
@@ -30,9 +30,9 @@
   },
   "turns_repaired": [
     {
-      "start_s": 19.17,
-      "end_s": 20.5,
-      "turn_deg": -303,
+      "start_s": 19.23,
+      "end_s": 20.8,
+      "turn_deg": -375,
       "spin": true
     }
   ]
