@@ -14,15 +14,15 @@
     "frames": 282,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.258,
-      "jarak_pose_sesudah": 0.167
+      "jarak_pose_sebelum": 0.256,
+      "jarak_pose_sesudah": 0.165
     }
   },
   "video_seconds": 15.0,
   "tracked_ratio": 1.0,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 0,
+  "tangan_tertutup_diisi_frame": 1,
   "kaki_terlihat": {
     "L": 0.92,
     "R": 0.93,
