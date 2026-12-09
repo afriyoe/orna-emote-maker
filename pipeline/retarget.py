@@ -823,19 +823,19 @@ class Retargeter:
             qm = fore.rotation_difference(hd.normalized())
             w_ = max(0.0, min(1.0, hd.length / (0.25 * max((P[wr] - P[wr - 2]).length, 1e-3))))
             if qm.angle > 1e-6:
-                q = Quaternion(qm.axis, min(qm.angle, math.radians(40)) * 0.7 * w_)
+                q = Quaternion(qm.axis, min(qm.angle, math.radians(WRIST_BEND_MAX)) * WRIST_GAIN * w_)
         prev = self.prev_fore.get(side)
         if prev is not None and fore.angle(prev) > 1e-4:
             qd = fore.rotation_difference(prev)
             q = Quaternion(qd.axis, min(qd.angle * 0.3, math.radians(12))) @ q
-        if side in self.prev_hand:
+        if side in self.prev_hand and WRIST_SPRING <= 0:
             q = self.prev_hand[side].slerp(q, 0.5)
         self.prev_fore[side] = fore.copy(); self.prev_hand[side] = q.copy()
         # to the forearm's own frame, and never more than 40 deg
         rel = Rf.transposed() @ q.to_matrix() @ Rf
         qr = rel.to_quaternion()
-        if qr.angle > math.radians(40):
-            qr = Quaternion(qr.axis, math.radians(40))
+        if qr.angle > math.radians(WRIST_BEND_MAX):
+            qr = Quaternion(qr.axis, math.radians(WRIST_BEND_MAX))
         return qr.to_matrix()
 
     def leg_parts(self, side, up, lo, Rp, heading):
@@ -944,7 +944,8 @@ FOOT_PIC_MAX = float(os.environ.get("ORNA_FOOT_PIC_MAX", "0.2"))  # x leg length
 TURN_STEP = float(os.environ.get("ORNA_TURN_STEP", "75"))    # degrees of body turn per step (0 = off)
 TURN_RATE = float(os.environ.get("ORNA_TURN_RATE", "3.0"))   # deg/frame of hip-line turn that counts as turning
 TURN_LIFT = float(os.environ.get("ORNA_TURN_LIFT", "0.15"))  # x leg length, lift of a turn step
-TURN_MIN = float(os.environ.get("ORNA_TURN_MIN", "150"))     # only real turns (deg) get steps, not small twists
+TURN_MIN = float(os.environ.get("ORNA_TURN_MIN", "150"))
+TURN_SEEN_SKIP = os.environ.get("ORNA_TURN_SEEN_SKIP", "0") == "1"  # spins blur the feet: step anyway     # only real turns (deg) get steps, not small twists
 STEP_LIFT = float(os.environ.get("ORNA_STEP_LIFT", "0.08"))     # x leg length, lift of a foot that travels while "standing"
 STEP_SPEED = float(os.environ.get("ORNA_STEP_SPEED", "0.012"))  # x leg length per frame = travelling
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
@@ -2065,7 +2066,7 @@ def _turn_steps(world, keys, contact, ank):
                 if Iv is not None:
                     ii = [min(i, len(Iv) - 1) for i in fr_]
                     seen = (Iv[ii, 27, 3] > 0.6) & (Iv[ii, 28, 3] > 0.6) & (Iv[ii, 27, 1] < 0.95) & (Iv[ii, 28, 1] < 0.95)
-                    if seen.mean() > 0.6:
+                    if TURN_SEEN_SKIP and seen.mean() > 0.6:
                         continue                   # the video shows the feet: follow its footwork instead
                 stepper = first if c % 2 == 0 else ("R" if first == "L" else "L")
                 pivot = "R" if stepper == "L" else "L"
@@ -2286,6 +2287,11 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
 EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.5"))     # Hz: cutoff when the joint is still
 EURO_LATE = os.environ.get("ORNA_EURO_LATE", "0") == "1"
 EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "1.2"))   # how fast the cutoff opens with speed
+WRIST_SPRING = float(os.environ.get("ORNA_WRIST_SPRING", "1.8"))   # Hz; 0 = old euro smoothing on hands
+WRIST_DAMP = float(os.environ.get("ORNA_WRIST_DAMP", "0.7"))      # <1: a small overshoot (follow-through)
+WRIST_MAX = float(os.environ.get("ORNA_WRIST_MAX", "25"))          # deg the spring may lag the video hand
+WRIST_GAIN = float(os.environ.get("ORNA_WRIST_GAIN", "0.9"))       # share of the dancer's wrist bend
+WRIST_BEND_MAX = float(os.environ.get("ORNA_WRIST_BEND_MAX", "55"))
 EURO_TORSO_MIN = float(os.environ.get("ORNA_EURO_TORSO_MIN", "0"))
 EURO_TORSO_BETA = float(os.environ.get("ORNA_EURO_TORSO_BETA", "1.2"))
 ARM_FILTER = os.environ.get("ORNA_ARM_FILTER", "euro")      # euro | sg
@@ -2313,14 +2319,19 @@ def _euro_smooth(poses, keys):
     """Speed-adaptive smoothing of arm / head / chest rotations, run forward and backward (no lag):
     removes the jitter of video tracking while fast moves keep their snap. UGC dances: arm jerk ~1.2,
     ours was 1.6-2.3."""
-    if EURO_MIN <= 0 or len(poses) < 5:
+    if (EURO_MIN <= 0 and WRIST_SPRING <= 0) or len(poses) < 5:
         return poses
     dt = (keys[1] - keys[0]) / FPS
     out = [dict(p) for p in poses]
     for b in EURO_BONES:
         if b not in poses[0]:
             continue
+        if EURO_MIN <= 0 and not (WRIST_SPRING > 0 and b.startswith("FK_Hand")):
+            continue
         mc, bt = EURO_MIN, EURO_BETA
+        if WRIST_SPRING > 0 and b.startswith("FK_Hand"):
+            _wrist_spring(out, b, keys)
+            continue
         if b in ("UpTorso", "HEAD"):
             # chest and head jitter far less than hands; the arm filter halved their isolations (stiff)
             mc, bt = EURO_TORSO_MIN, EURO_TORSO_BETA
@@ -2363,6 +2374,54 @@ def _arm_hit_keys(arm, sc, poses, keys, n):
                         RcT @ _part_rot(pb, f"FK_Hand.{sfx}"), Rlow):
                 hits.add((k, sfx))
     return hits
+
+
+def _wrist_spring(out, b, keys):
+    """Hands follow their target (wrist bend from the video) through a damped spring instead of a
+    low-pass filter: noise is smoothed, but the hand keeps moving, lags a fast forearm swing a little
+    and settles with a tiny overshoot (the follow-through animators give wrists). Looped: a pre-roll
+    over the last keys makes the end flow into the start."""
+    n = len(out)
+    if n < 4:
+        return
+    dt = max(1, (keys[1] - keys[0]) if len(keys) > 1 else 1) / FPS
+    tq = [out[k][b].to_quaternion() for k in range(n)]
+    for k in range(1, n):
+        if tq[k].dot(tq[k - 1]) < 0:
+            tq[k].negate()
+    w0 = 2 * math.pi * WRIST_SPRING; z = WRIST_DAMP
+    SUB = max(1, int(math.ceil(dt * w0 / 0.2))); h = dt / SUB
+    q = tq[0].copy(); v = Vector((0.0, 0.0, 0.0))
+    pre = list(range(max(0, n - 30), n))
+    order = pre + list(range(n))
+    res = [None] * n
+    for idx, k in enumerate(order):
+        t = tq[k]
+        if t.dot(q) < 0:
+            t = -t
+        for _ in range(SUB):                   # small sub-steps: stable for any key spacing
+            e = t @ q.inverted()               # rotation taking q to t (applied on the left)
+            if e.w < 0:
+                e = -e
+            ang = 2 * math.acos(max(-1.0, min(1.0, e.w)))
+            ev = (Vector((e.x, e.y, e.z)).normalized() * ang) if ang > 1e-9 else Vector((0.0, 0.0, 0.0))
+            a = ev * (w0 * w0) - v * (2 * z * w0)
+            v = v + a * h
+            step = v * h
+            if step.length > 1e-9:
+                q = Quaternion(step.normalized(), step.length) @ q
+            q.normalize()
+        if idx >= len(pre):
+            # never further than WRIST_MAX from where the video puts the hand (keeps it out of the body)
+            d = t.rotation_difference(q)
+            if d.angle > math.radians(WRIST_MAX):
+                q = t @ Quaternion(d.axis, math.radians(WRIST_MAX))
+                v = v * 0.5
+            res[k] = q.copy()
+    for k in range(n):
+        m = res[k].to_matrix().to_4x4()
+        m.translation = out[k][b].translation
+        out[k][b] = m
 
 
 def _euro_guarded(arm, sc, poses, keys, n):
