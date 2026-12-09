@@ -1,7 +1,7 @@
 {
   "name": "tes_link_tiktok",
   "video": "input/tes_link_tiktok.mp4",
-  "created": "2026-12-09 12:42 WIB",
+  "created": "2026-12-09 13:15 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -14,19 +14,19 @@
   },
   "segment": {
     "start_s": 14.5,
-    "end_s": 23.5,
-    "frames": 270,
+    "end_s": 23.2,
+    "frames": 261,
     "mode": "manual",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.619,
-      "jarak_pose_sesudah": 0.435
+      "jarak_pose_sebelum": 0.466,
+      "jarak_pose_sesudah": 0.327
     }
   },
   "video_seconds": 28.6,
-  "tracked_ratio": 0.971,
+  "tracked_ratio": 0.969,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 5,
+  "tangan_tertutup_diisi_frame": 6,
   "kaki_terlihat": {
     "L": 0.98,
     "R": 1.0,
@@ -34,35 +34,35 @@
   },
   "turns_repaired": [
     {
-      "start_s": 20.07,
-      "end_s": 20.8,
-      "turn_deg": -266,
-      "spin": false
+      "start_s": 19.23,
+      "end_s": 20.83,
+      "turn_deg": -382,
+      "spin": true
     }
   ],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
-      "halus": 4.35,
-      "asli": 3.5600000000000005
+      "halus": 5.5,
+      "asli": 5.260000000000001
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 8.97,
+        "value": 8.67,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.828,
+        "value": 0.793,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.377,
+        "value": 0.398,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -74,19 +74,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.32,
+        "value": 1.5,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftLowerLeg~RightFoot": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -110,48 +108,46 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftLowerArm": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 14.8,
+        "value": 27.5,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 3.0,
-          "1-2": 3.0,
-          "2-3": 30.0,
-          "3-4": 0.0,
-          "4-5": 7.0,
-          "5-6": 33.0,
-          "6-7": 20.0,
-          "7-8": 20.0,
-          "8-9": 10.0
+          "0-1": 0.0,
+          "1-2": 13.0,
+          "2-3": 40.0,
+          "3-4": 13.0,
+          "4-5": 17.0,
+          "5-6": 100.0,
+          "6-7": 40.0,
+          "7-8": 3.0,
+          "8-9": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 270,
-      "seconds": 8.967
+      "keyframes": 261,
+      "seconds": 8.667
     },
     "blender": "5.2.1 LTS"
   },
   "promo": {
     "file": "promo_tiktok.mp4",
     "cover": "promo_cover.jpg",
-    "created": "2026-12-09 12:52 WIB",
+    "created": "2026-12-09 13:30 WIB",
     "produk": 3,
     "audio": true,
     "judul": "ORNA Spin Dance",
