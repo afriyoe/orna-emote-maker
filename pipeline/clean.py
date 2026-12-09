@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -60,6 +61,12 @@ LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
 SYM_LEN = os.environ.get("ORNA_SYM_LEN", "1") == "1"
 DEPTH_MIRROR = os.environ.get("ORNA_DEPTH_MIRROR", "1") == "1"
 FLIP_ISLANDS = os.environ.get("ORNA_FLIP_ISLANDS", "1") == "1"
+SPIN_MODE = os.environ.get("ORNA_SPIN_MODE", "1") == "1"
+SPIN_UPRIGHT = float(os.environ.get("ORNA_SPIN_UPRIGHT", "0.8"))
+SPIN_NARROW = float(os.environ.get("ORNA_SPIN_NARROW", "0.55"))   # feet this close under the hips (x hip width)
+SPIN_LIFT = float(os.environ.get("ORNA_SPIN_LIFT", "0.10"))      # x leg length
+TURN_MODE_MIN = float(os.environ.get("ORNA_TURN_MODE_MIN", "150"))
+SPIN_MASK = None
 SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
 SYM_SEEN_ARMS = os.environ.get("ORNA_SYM_SEEN_ARMS", "1") == "1"
 SYM_ARMS = os.environ.get("ORNA_SYM_ARMS", "1") == "1"
@@ -491,8 +498,114 @@ def repair_turns(W: np.ndarray, depthf: np.ndarray, base_depth: float) -> list[d
         L0, L1 = rotz(W[a], -Uf[a]), rotz(W[b], -Uf[b])
         for i in range(a + 1, b):
             u = (i - a) / (b - a); u = u * u * (3 - 2 * u)
-            W[i] = rotz(L0 * (1 - u) + L1 * u, Uf[i])
+            Li = L0 * (1 - u) + L1 * u
+            if SPIN_MODE:
+                Li = spin_pose(Li, (Uf[i] - Uf[a]), (i - a) / (b - a))
+            W[i] = rotz(Li, Uf[i])
+        if SPIN_MODE:
+            SPIN_MASK[a + 1:b] = True
     return merged
+
+
+def turn_mode(W: np.ndarray) -> list:
+    """Every real turn (>= TURN_MODE_MIN degrees at > 3 deg/frame), not only the fast spins that
+    repair_turns rebuilds, gets the dancer's spinning technique (spin_pose): upright body, feet close
+    under the hips, a small step every half turn. Blended in/out over a few frames (no pops)."""
+    if not SPIN_MODE or len(W) < 12:
+        return []
+    U, good = unwrap_yaw(W)
+    Uf = np.interp(np.arange(len(U)), np.flatnonzero(good), U[good])
+    Us = savgol_filter(Uf, 9, 2) if len(Uf) > 9 else Uf
+    rate = np.gradient(Us)
+    act = np.abs(rate) > np.radians(2.0)
+    out = []
+    n = len(W)
+    # runs of turning in one direction; pauses (a held back view, a step) up to ~0.4 s are bridged
+    runs, i = [], 0
+    while i < n:
+        if not act[i]:
+            i += 1; continue
+        j = i
+        while j + 1 < n and act[j + 1] and np.sign(rate[j + 1]) == np.sign(rate[i]):
+            j += 1
+        if runs and np.sign(rate[i]) != runs[-1][2] and j - i < 4 and i - runs[-1][1] <= 12:
+            i = j + 1; continue                  # a tiny wobble back inside a turn
+        if runs and np.sign(rate[i]) == runs[-1][2] and i - runs[-1][1] <= 12:
+            runs[-1][1] = j
+        else:
+            runs.append([i, j, np.sign(rate[i])])
+        i = j + 1
+    for i, j, _ in runs:
+        tot = abs(float(np.degrees(Us[j] - Us[i])))
+        if tot >= TURN_MODE_MIN:
+            R = 6
+            a0, b0 = max(0, i - R), min(n - 1, j + R)
+            for k in range(a0, b0 + 1):
+                w = 1.0
+                if k < i:
+                    w = (k - a0 + 1) / (i - a0 + 1)
+                elif k > j:
+                    w = (b0 - k + 1) / (b0 - j + 1)
+                w = w * w * (3 - 2 * w)
+                L = rotz(W[k], -Us[k])
+                P = spin_pose(L, Us[k] - Us[i], 0.0)
+                W[k] = rotz(L * (1 - w) + P * w, Us[k])
+                if w > 0.5:
+                    SPIN_MASK[k] = True
+            out.append({"start_s": round(i / FPS, 2), "end_s": round(j / FPS, 2), "turn_deg": int(round(np.degrees(Us[j] - Us[i])))})
+    return out
+
+
+def spin_pose(L: np.ndarray, turned: float, u: float) -> np.ndarray:
+    """How dancers really spin (learned from 5 single-dancer spin videos): the body stays upright and
+    the feet stay close together under the hips, stepping in small quick steps (one step per half turn,
+    the free foot lifted a little) instead of legs flung apart and the body leaning. L is the local
+    (yaw removed) pose: hips on +x/-x, facing +y, z up. 'turned' = radians turned since the spin start."""
+    P = L.copy()
+    hip = (P[23] + P[24]) / 2
+    sh = (P[11] + P[12]) / 2
+    sp = sh - hip
+    if np.linalg.norm(sp) > 1e-6 and SPIN_UPRIGHT > 0:
+        # upright torso: rotate everything above the hips about the hip centre towards vertical
+        v = sp / np.linalg.norm(sp); up = np.array([0.0, 0.0, 1.0])
+        ax = np.cross(v, up); sn = np.linalg.norm(ax)
+        if sn > 1e-6:
+            ang = math.atan2(sn, float(v.dot(up))) * SPIN_UPRIGHT
+            ax = ax / sn
+            K = np.array([[0, -ax[2], ax[1]], [ax[2], 0, -ax[0]], [-ax[1], ax[0], 0]])
+            R = np.eye(3) + math.sin(ang) * K + (1 - math.cos(ang)) * K @ K
+            upper = [i for i in range(33) if i not in (23, 24, 25, 26, 27, 28, 29, 30, 31, 32)]
+            P[upper] = (P[upper] - hip) @ R.T + hip
+    # legs: lengths from the pose itself
+    th = 0.5 * (np.linalg.norm(P[25] - P[23]) + np.linalg.norm(P[26] - P[24]))
+    sh_ = 0.5 * (np.linalg.norm(P[27] - P[25]) + np.linalg.norm(P[28] - P[26]))
+    leg = th + sh_
+    floor = hip[2] - 0.96 * leg
+    phase = abs(turned) / math.pi                      # one step per half turn
+    step_i = int(phase); f = phase - step_i
+    stepper = 23 if step_i % 2 == 0 else 24
+    for hp, kn, an, he, to in ((23, 25, 27, 29, 31), (24, 26, 28, 30, 32)):
+        hpos = P[hp]
+        foot = np.array([hip[0] + (hpos[0] - hip[0]) * SPIN_NARROW, hip[1] + 0.03 * leg, floor])
+        if hp == stepper:
+            foot[2] += SPIN_LIFT * leg * math.sin(math.pi * f)
+        # two-bone IK with the knee forward (+y)
+        d = foot - hpos; dl = np.linalg.norm(d)
+        dl = min(dl, (th + sh_) * 0.999); dn = d / max(np.linalg.norm(d), 1e-9)
+        a_ = (th * th - sh_ * sh_ + dl * dl) / (2 * dl)
+        h_ = math.sqrt(max(th * th - a_ * a_, 0.0))
+        fwd = np.array([0.0, 1.0, 0.0]); fwd = fwd - dn * fwd.dot(dn)
+        fwd = fwd / max(np.linalg.norm(fwd), 1e-9)
+        knee = hpos + dn * a_ + fwd * h_
+        ank = hpos + dn * dl
+        heel_off = P[he] - P[an]; toe_off = P[to] - P[an]
+        # foot points forward (+y), flat
+        fl = max(np.linalg.norm(toe_off), 1e-3); hl = max(np.linalg.norm(heel_off), 1e-3)
+        P[kn] = knee; P[an] = ank
+        P[to] = ank + np.array([0.0, fl * 0.9, -0.02 * leg])
+        P[he] = ank + np.array([0.0, -hl * 0.6, -0.04 * leg])
+    return P
+
 
 
 def choose_segment(W: np.ndarray, start, dur: float) -> tuple[int, int, str]:
@@ -564,7 +677,10 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
     mirrored = fix_depth_mirror(W, I)
+    global SPIN_MASK
+    SPIN_MASK = np.zeros(len(W), bool)
     turns = repair_turns(W, depthf, st.kedalaman)
+    turn_steps = turn_mode(W)
 
     c0, c1, mode = choose_segment(W, st.mulai, st.durasi)
     loop_fit = None
@@ -610,7 +726,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])
     seg = slice(c0, c1 + 1)
     np.savez_compressed(out_npz, W=W[seg], rootx=rootx[seg], depthf=depthf[seg], yaw=yaw[seg], loop=np.array(st.loop),
-                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)))
+                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg])
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),
@@ -620,6 +736,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         "orang_di_video": int(d["people"]) if "people" in d else None,
         "lr_swaps_fixed": flips,
         "depan_belakang_dibalik_frame": mirrored,
+        "putaran_teknik_dansa": turn_steps,
         "tangan_tertutup_diisi_frame": hidden_fixed,
         "kaki_terlihat": legs_seen,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],

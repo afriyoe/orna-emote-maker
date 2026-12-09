@@ -1080,6 +1080,9 @@ def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
         c2 = foot_contacts_2d(I, aspect)
         if c2 is not None:
             vis = np.stack([I[:, [27, 29, 31], 3].max(1), I[:, [28, 30, 32], 3].max(1)], 1)
+            spin = _MOTION_I.get("spin")
+            if spin is not None and len(spin) == n:
+                vis = np.where(spin[:, None], 0.0, vis)   # spins: the rebuilt steps decide, not the blur
             c = np.where(vis > 0.5, c2, c)           # trust the picture where the feet are visible
     # remove flicker: a contact/lift must last at least 3 frames
     out = c.copy()
@@ -1956,6 +1959,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     _MOTION_I.clear()
     if "I" in d:
         _MOTION_I["I"] = d["I"]; _MOTION_I["aspect"] = float(d["aspect"]) if "aspect" in d else 0.5625
+        _MOTION_I["spin"] = d["spin"].astype(bool) if "spin" in d else None
     n = len(W)
     keys = list(range(0, n, step))
     if keys[-1] != n - 1:
@@ -2104,6 +2108,9 @@ def _turn_steps(world, keys, contact, ank):
                 down = np.array([contact[min(i, len(contact) - 1)] for i in fr_])
                 if not down.any():
                     continue                       # airborne: leave it to the video
+                spm = _MOTION_I.get("spin")
+                if spm is not None and np.mean([spm[min(i, len(spm) - 1)] for i in fr_]) > 0.5:
+                    continue                       # spin rebuilt in clean.py with its own steps
                 Iv = _MOTION_I.get("I")
                 if Iv is not None:
                     ii = [min(i, len(Iv) - 1) for i in fr_]
