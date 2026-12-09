@@ -61,6 +61,9 @@ SYM_LEN = os.environ.get("ORNA_SYM_LEN", "1") == "1"
 SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
 SYM_SEEN_ARMS = os.environ.get("ORNA_SYM_SEEN_ARMS", "1") == "1"
 SYM_ARMS = os.environ.get("ORNA_SYM_ARMS", "1") == "1"
+SYM_CAP = float(os.environ.get("ORNA_SYM_CAP", "1.1"))
+# typical limb / torso(shoulder-hip) length ratios for adults (generous upper bounds use SYM_CAP ~1.1)
+CAP_RATIO = {(11, 13): 0.62, (13, 15): 0.56, (23, 25): 0.88, (25, 27): 0.88}
 LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
 
 
@@ -97,6 +100,11 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
             seen = np.percentile(np.concatenate([planar_len(a, b), planar_len(a2, b2)]), 95)
             if SYM_SEEN and (SYM_SEEN_ARMS or a >= 23):
                 L = max(L, float(seen))
+            if SYM_CAP > 0:
+                # anatomical ceiling vs. the torso (the picture can over-measure a limb that comes
+                # closer to the camera or when the torso is leaning, which shrinks the scale)
+                torso = 0.5 * (np.median(L3(11, 23)) + np.median(L3(12, 24)))
+                L = min(L, SYM_CAP * CAP_RATIO[(min(a, a2), min(b, b2))] * torso)
         blen[(a, b)] = L
         Lmp[(a, b)] = np.median(L3(a, b))
     for a, b in LIMB_CHAINS:
