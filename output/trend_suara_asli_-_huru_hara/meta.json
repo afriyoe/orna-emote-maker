@@ -1,7 +1,7 @@
 {
   "name": "trend_suara_asli_-_huru_hara",
   "video": "input/trend_suara_asli_-_huru_hara.mp4",
-  "created": "2026-12-09 17:48 WIB",
+  "created": "2026-12-09 17:45 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,62 +13,62 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 4.97,
-    "end_s": 13.97,
-    "frames": 270,
+    "start_s": 5.47,
+    "end_s": 14.53,
+    "frames": 272,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.515,
-      "jarak_pose_sesudah": 0.227
+      "jarak_pose_sebelum": 1.071,
+      "jarak_pose_sesudah": 0.303
     }
   },
   "video_seconds": 15.03,
-  "tracked_ratio": 0.783,
+  "tracked_ratio": 0.827,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 89,
+  "tangan_tertutup_diisi_frame": 138,
   "kaki_terlihat": {
-    "L": 0.53,
-    "R": 0.63,
-    "naik_turun_cm": 3.0
+    "L": 0.44,
+    "R": 0.52,
+    "naik_turun_cm": 3.3
   },
   "turns_repaired": [
     {
       "start_s": 9.0,
-      "end_s": 9.67,
-      "turn_deg": -194,
+      "end_s": 9.77,
+      "turn_deg": -209,
       "spin": false
     },
     {
-      "start_s": 12.03,
+      "start_s": 12.0,
       "end_s": 12.67,
-      "turn_deg": -168,
+      "turn_deg": -172,
       "spin": false
     }
   ],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 6.85,
-      "asli": 5.51
+      "halus": 8.74,
+      "asli": 12.620000000000001
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 8.97,
+        "value": 9.03,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.84,
+        "value": 0.835,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.567,
+        "value": 0.624,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -80,7 +80,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.37,
+        "value": 1.58,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -106,11 +106,13 @@
         }
       },
       "terpelintir_persen": {
-        "value": 0.0,
+        "value": 2.9,
         "limit": "0 (lengan/kaki berputar di porosnya)",
         "ok": true,
-        "warn": false,
-        "detail": {}
+        "warn": true,
+        "detail": {
+          "LeftUpperArm": 2.9
+        }
       },
       "siku_lutut_salah_persen": {
         "value": 0.0,
@@ -120,39 +122,44 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 0.7,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand": 0.7,
+          "RightLowerArm": 0.7,
+          "RightUpperArm": 0.7
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 0.7,
+        "value": 3.7,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 22.3,
+        "value": 25.2,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 47.0,
-          "1-2": 13.0,
+          "0-1": 33.0,
+          "1-2": 0.0,
           "2-3": 0.0,
-          "3-4": 0.0,
-          "4-5": 17.0,
+          "3-4": 13.0,
+          "4-5": 33.0,
           "5-6": 43.0,
-          "6-7": 40.0,
-          "7-8": 7.0,
-          "8-9": 23.0
+          "6-7": 0.0,
+          "7-8": 67.0,
+          "8-9": 27.0,
+          "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 270,
-      "seconds": 8.967
+      "keyframes": 272,
+      "seconds": 9.033
     },
     "blender": "5.2.1 LTS"
   }
