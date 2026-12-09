@@ -16,7 +16,7 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 8.5 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.826 | < 1.0 | ✅ |
+| Gerak tercepat (stud/frame) | 0.835 | < 1.0 | ✅ |
 | Geser badan maks (stud) | 0.217 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
 | Kaki meluncur (stud/detik) | 0.23 | kecil (telapak menapak diam) | ✅ |
@@ -26,7 +26,7 @@
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
 | Gerak patah/kedutan (% frame) | 0.0 | 0 (berputar > 35° per frame) | ✅ |
 | Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
-| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 4.1 | kecil (dibanding gerak di video) | ✅ |
+| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 4.5 | kecil (dibanding gerak di video) | ✅ |
 
 ## File
 
@@ -42,4 +42,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-09 17:37 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-09 17:42 WIB · Blender 5.2.1 LTS_

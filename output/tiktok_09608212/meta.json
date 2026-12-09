@@ -1,7 +1,7 @@
 {
   "name": "tiktok_09608212",
   "video": "input/tiktok_09608212.mp4",
-  "created": "2026-12-09 17:37 WIB",
+  "created": "2026-12-09 17:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,7 +18,7 @@
     "frames": 256,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.223,
+      "jarak_pose_sebelum": 0.222,
       "jarak_pose_sesudah": 0.153
     }
   },
@@ -36,8 +36,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.82,
-      "asli": 1.5
+      "halus": 0.9,
+      "asli": 0.98
     }
   },
   "validation": {
@@ -48,7 +48,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.826,
+        "value": 0.835,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -114,7 +114,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 4.1,
+        "value": 4.5,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -122,7 +122,7 @@
           "0-1": 0.0,
           "1-2": 10.0,
           "2-3": 20.0,
-          "3-4": 0.0,
+          "3-4": 3.0,
           "4-5": 0.0,
           "5-6": 0.0,
           "6-7": 0.0,
