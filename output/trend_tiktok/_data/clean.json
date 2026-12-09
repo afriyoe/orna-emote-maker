@@ -9,24 +9,24 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 1.7,
-    "end_s": 10.6,
-    "frames": 267,
+    "start_s": 1.93,
+    "end_s": 11.07,
+    "frames": 274,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.358,
-      "jarak_pose_sesudah": 0.212
+      "jarak_pose_sebelum": 0.398,
+      "jarak_pose_sesudah": 0.256
     }
   },
   "video_seconds": 11.4,
-  "tracked_ratio": 0.982,
+  "tracked_ratio": 0.985,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 39,
+  "tangan_tertutup_diisi_frame": 22,
   "kaki_terlihat": {
     "L": 0.79,
     "R": 0.82,
-    "naik_turun_cm": 2.0
+    "naik_turun_cm": 2.2
   },
   "turns_repaired": []
 }
