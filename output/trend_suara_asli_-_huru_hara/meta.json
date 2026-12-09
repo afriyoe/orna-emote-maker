@@ -1,7 +1,7 @@
 {
   "name": "trend_suara_asli_-_huru_hara",
   "video": "input/trend_suara_asli_-_huru_hara.mp4",
-  "created": "2026-12-09 13:28 WIB",
+  "created": "2026-12-09 17:40 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,65 +13,65 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 5.47,
-    "end_s": 14.97,
-    "frames": 285,
+    "start_s": 4.17,
+    "end_s": 13.1,
+    "frames": 268,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 1.197,
-      "jarak_pose_sesudah": 0.282
+      "jarak_pose_sebelum": 0.568,
+      "jarak_pose_sesudah": 0.33
     }
   },
   "video_seconds": 15.03,
-  "tracked_ratio": 0.847,
+  "tracked_ratio": 0.783,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 148,
+  "tangan_tertutup_diisi_frame": 89,
   "kaki_terlihat": {
     "L": 0.53,
     "R": 0.63,
-    "naik_turun_cm": 3.6
+    "naik_turun_cm": 3.0
   },
   "turns_repaired": [
     {
       "start_s": 9.0,
-      "end_s": 10.73,
-      "turn_deg": -491,
-      "spin": true
+      "end_s": 9.67,
+      "turn_deg": -194,
+      "spin": false
     },
     {
       "start_s": 12.03,
-      "end_s": 12.87,
-      "turn_deg": -187,
+      "end_s": 12.67,
+      "turn_deg": -168,
       "spin": false
     }
   ],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 11.120000000000001,
-      "asli": 14.240000000000002
+      "halus": 3.54,
+      "asli": 4.76
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 8.9,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.841,
+        "value": 0.847,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.574,
+        "value": 0.611,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -80,20 +80,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.34,
+        "value": 2.16,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightLowerArm~Head": 0.4,
-          "RightUpperArm~Head": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -103,13 +100,11 @@
         "detail": {}
       },
       "terpelintir_persen": {
-        "value": 3.5,
+        "value": 0.0,
         "limit": "0 (lengan/kaki berputar di porosnya)",
         "ok": true,
-        "warn": true,
-        "detail": {
-          "RightUpperArm": 3.5
-        }
+        "warn": false,
+        "detail": {}
       },
       "siku_lutut_salah_persen": {
         "value": 0.0,
@@ -119,42 +114,39 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftHand": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 3.9,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 35.1,
+        "value": 17.7,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "per_detik": {
-          "0-1": 27.0,
-          "1-2": 0.0,
-          "2-3": 0.0,
-          "3-4": 33.0,
-          "4-5": 100.0,
-          "5-6": 27.0,
-          "6-7": 53.0,
-          "7-8": 20.0,
-          "8-9": 57.0,
-          "9-10": 0.0
+          "0-1": 23.0,
+          "1-2": 30.0,
+          "2-3": 10.0,
+          "3-4": 0.0,
+          "4-5": 0.0,
+          "5-6": 30.0,
+          "6-7": 27.0,
+          "7-8": 27.0,
+          "8-9": 4.0
         }
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 268,
+      "seconds": 8.9
     },
     "blender": "5.2.1 LTS"
   }
