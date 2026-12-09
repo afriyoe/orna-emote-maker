@@ -1,7 +1,7 @@
 {
   "name": "tiktok_78245409",
   "video": "input/tiktok_78245409.mp4",
-  "created": "2026-12-09 17:38 WIB",
+  "created": "2026-12-09 17:46 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 282,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.256,
-      "jarak_pose_sesudah": 0.165
+      "jarak_pose_sebelum": 0.257,
+      "jarak_pose_sesudah": 0.163
     }
   },
   "video_seconds": 15.0,
@@ -34,10 +34,10 @@
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
-      "halus": 5.11,
-      "asli": 4.510000000000001
+      "halus": 4.5200000000000005,
+      "asli": 5.670000000000001
     }
   },
   "validation": {
@@ -48,14 +48,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.842,
+        "value": 0.827,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 5
       },
       "geser_badan_maks_stud": {
-        "value": 0.455,
+        "value": 0.442,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,19 +67,18 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.86,
+        "value": 0.92,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 1.1,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": true,
         "detail": {
-          "LeftHand~LeftUpperLeg": 1.1,
-          "LeftLowerLeg~RightFoot": 0.4
+          "LeftHand~LeftUpperLeg": 0.4
         }
       },
       "tembus_badan_persen": {
@@ -117,20 +116,20 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 19.8,
+        "value": 21.6,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
           "0-1": 0.0,
-          "1-2": 40.0,
+          "1-2": 43.0,
           "2-3": 3.0,
-          "3-4": 20.0,
-          "4-5": 0.0,
-          "5-6": 33.0,
+          "3-4": 23.0,
+          "4-5": 7.0,
+          "5-6": 37.0,
           "6-7": 13.0,
-          "7-8": 13.0,
-          "8-9": 53.0,
+          "7-8": 20.0,
+          "8-9": 47.0,
           "9-10": 0.0
         }
       }
