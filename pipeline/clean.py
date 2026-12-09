@@ -59,6 +59,8 @@ ROOTX_MAX = float(os.environ.get("ORNA_ROOTX_MAX", "0.55"))
 LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
 SYM_LEN = os.environ.get("ORNA_SYM_LEN", "1") == "1"
 SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
+SYM_SEEN_ARMS = os.environ.get("ORNA_SYM_SEEN_ARMS", "1") == "1"
+SYM_ARMS = os.environ.get("ORNA_SYM_ARMS", "1") == "1"
 LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
 
 
@@ -86,16 +88,17 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
         return np.linalg.norm(px[:, b] - px[:, a], axis=-1) * m_per_px
     pair = {(11, 13): (12, 14), (13, 15): (14, 16), (23, 25): (24, 26), (25, 27): (26, 28)}
     pair.update({v: k for k, v in list(pair.items())})
-    blen = {}
+    blen, Lmp = {}, {}
     for a, b in LIMB_CHAINS:
         a2, b2 = pair[(a, b)]
         L = np.median(L3(a, b))
-        if SYM_LEN:
+        if SYM_LEN and (SYM_ARMS or a >= 23):
             L = 0.5 * (np.median(L3(a, b)) + np.median(L3(a2, b2)))
             seen = np.percentile(np.concatenate([planar_len(a, b), planar_len(a2, b2)]), 95)
-            if SYM_SEEN:
+            if SYM_SEEN and (SYM_SEEN_ARMS or a >= 23):
                 L = max(L, float(seen))
         blen[(a, b)] = L
+        Lmp[(a, b)] = np.median(L3(a, b))
     for a, b in LIMB_CHAINS:
         L = blen[(a, b)]                                                 # constant bone length
         d2 = px[:, b] - px[:, a]
@@ -108,7 +111,7 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
         # from MediaPipe's 3D guess; the amount is kept in full when that guess is clear, less when it is
         # a coin toss (+y = towards the camera = in front of a dancer who faces it)
         mp_dy = W[:, b, 1] - W[:, a, 1]
-        conf = np.clip(np.abs(mp_dy) / max(L, 1e-6), 0.0, 1.0)
+        conf = np.clip(np.abs(mp_dy) / max(Lmp[(a, b)], 1e-6), 0.0, 1.0)   # in MediaPipe's own scale
         sign = np.sign(mp_dy); sign[sign == 0] = 1
         if a in (11, 12, 13, 14):
             # a hand/elbow seen over the body must be in front of it (or clearly behind): front wins
