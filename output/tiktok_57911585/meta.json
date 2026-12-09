@@ -1,11 +1,11 @@
 {
   "name": "tiktok_57911585",
   "video": "input/tiktok_57911585.mp4",
-  "created": "2026-12-09 17:44 WIB",
+  "created": "2026-12-09 17:49 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@tello.nelson1/video/7685453661257911585?q=dance%20viral&t=1796811985311",
   "settings": {
-    "orang": "kiri",
+    "orang": "kanan",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
@@ -14,49 +14,49 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 7.97,
-    "end_s": 17.13,
-    "frames": 275,
+    "start_s": 0.03,
+    "end_s": 9.27,
+    "frames": 277,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.316,
-      "jarak_pose_sesudah": 0.178
+      "jarak_pose_sebelum": 0.319,
+      "jarak_pose_sesudah": 0.093
     }
   },
   "video_seconds": 17.77,
   "tracked_ratio": 1.0,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 19,
+  "tangan_tertutup_diisi_frame": 0,
   "kaki_terlihat": {
-    "L": 1.0,
+    "L": 0.97,
     "R": 1.0,
-    "naik_turun_cm": 1.8
+    "naik_turun_cm": 1.7
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "halus",
+    "dipilih": "asli",
     "skor": {
-      "halus": 0.86,
-      "asli": 0.7
+      "halus": 1.4900000000000002,
+      "asli": 0.38
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.13,
+        "value": 9.2,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.581,
+        "value": 0.773,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 0
+        "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.275,
+        "value": 0.306,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -68,7 +68,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.4,
+        "value": 0.52,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -102,24 +102,20 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightFoot": 0.7,
-          "RightLowerLeg": 0.4,
-          "RightUpperLeg": 0.7
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 0.8,
+        "value": 1.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -128,8 +124,8 @@
           "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 0.0,
-          "4-5": 3.0,
-          "5-6": 3.0,
+          "4-5": 0.0,
+          "5-6": 17.0,
           "6-7": 0.0,
           "7-8": 0.0,
           "8-9": 0.0,
@@ -138,8 +134,8 @@
       }
     },
     "bake": {
-      "keyframes": 275,
-      "seconds": 9.133
+      "keyframes": 277,
+      "seconds": 9.2
     },
     "blender": "5.2.1 LTS"
   }
