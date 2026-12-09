@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_05",
   "video": "input/orna_emote_viral_05.mp4",
-  "created": "2026-12-09 17:27 WIB",
+  "created": "2026-12-09 17:30 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -19,14 +19,14 @@
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
       "jarak_pose_sebelum": 0.499,
-      "jarak_pose_sesudah": 0.183
+      "jarak_pose_sesudah": 0.185
     }
   },
   "video_seconds": 15.33,
   "tracked_ratio": 0.998,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 47,
+  "tangan_tertutup_diisi_frame": 48,
   "kaki_terlihat": {
     "L": 0.11,
     "R": 0.09,
@@ -36,8 +36,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 1.9000000000000001,
-      "asli": 2.31
+      "halus": 2.77,
+      "asli": 2.77
     }
   },
   "validation": {
@@ -48,14 +48,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.724,
+        "value": 0.78,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.376,
+        "value": 0.382,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,26 +67,28 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.45,
+        "value": 0.5,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.7,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftHand~Head": 0.4
+          "LeftHand~Head": 0.7
         }
       },
       "tembus_badan_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftHand": 0.4
+        }
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -110,13 +112,13 @@
         "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 8.5,
+        "value": 10.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -124,9 +126,9 @@
           "0-1": 23.0,
           "1-2": 10.0,
           "2-3": 20.0,
-          "3-4": 10.0,
+          "3-4": 13.0,
           "4-5": 0.0,
-          "5-6": 10.0,
+          "5-6": 20.0,
           "6-7": 0.0,
           "7-8": 0.0,
           "8-9": 0.0,
