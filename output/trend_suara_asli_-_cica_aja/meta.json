@@ -1,7 +1,7 @@
 {
   "name": "trend_suara_asli_-_cica_aja",
   "video": "input/trend_suara_asli_-_cica_aja.mp4",
-  "created": "2026-12-09 12:54 WIB",
+  "created": "2026-12-09 13:27 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -13,13 +13,13 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.73,
-    "end_s": 12.2,
-    "frames": 284,
+    "start_s": 3.1,
+    "end_s": 11.7,
+    "frames": 258,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.25,
-      "jarak_pose_sesudah": 0.184
+      "jarak_pose_sebelum": 0.401,
+      "jarak_pose_sesudah": 0.189
     }
   },
   "video_seconds": 15.0,
@@ -34,16 +34,16 @@
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "halus",
+    "dipilih": "asli",
     "skor": {
-      "halus": 1.26,
-      "asli": 1.3199999999999998
+      "halus": 0.6,
+      "asli": 0.28
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.43,
+        "value": 8.57,
         "limit": "< 10",
         "ok": true
       },
@@ -55,7 +55,7 @@
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.57,
+        "value": 0.519,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,17 +67,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.15,
+        "value": 3.0,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftHand~LeftUpperLeg": 0.4
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -114,27 +116,26 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 6.3,
+        "value": 0.4,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
           "0-1": 0.0,
-          "1-2": 3.0,
+          "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 0.0,
-          "4-5": 30.0,
+          "4-5": 3.0,
           "5-6": 0.0,
           "6-7": 0.0,
-          "7-8": 7.0,
-          "8-9": 17.0,
-          "9-10": 0.0
+          "7-8": 0.0,
+          "8-9": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 284,
-      "seconds": 9.433
+      "keyframes": 258,
+      "seconds": 8.567
     },
     "blender": "5.2.1 LTS"
   }
