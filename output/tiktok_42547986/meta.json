@@ -1,0 +1,140 @@
+{
+  "name": "tiktok_42547986",
+  "video": "input/tiktok_42547986.mp4",
+  "created": "2026-12-09 07:03 WIB",
+  "status": "ok",
+  "source_url": "https://www.tiktok.com/@cadelandmia/video/7691331137842547986?q=dance%20viral&t=1796774444904",
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 5.5,
+    "end_s": 15.0,
+    "frames": 285,
+    "mode": "otomatis (bagian paling aktif)"
+  },
+  "video_seconds": 15.0,
+  "tracked_ratio": 0.996,
+  "orang_di_video": 2,
+  "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 67,
+  "kaki_terlihat": {
+    "L": 0.22,
+    "R": 0.22,
+    "naik_turun_cm": 2.0
+  },
+  "turns_repaired": [],
+  "varian": {
+    "dipilih": "halus",
+    "skor": {
+      "halus": 1.9000000000000001,
+      "asli": 1.6800000000000002
+    }
+  },
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.47,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.833,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 5
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.421,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": false
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 0.72,
+        "limit": "kecil (telapak menapak diam)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_mesh_persen": {
+        "value": 0.4,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightHand~RightUpperLeg": 0.4
+        }
+      },
+      "tembus_badan_persen": {
+        "value": 0.0,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "terpelintir_persen": {
+        "value": 0.0,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.0,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "frame_bermasalah_persen": {
+        "value": 0.0,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
+        "ok": true,
+        "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 8.5,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 0.0,
+          "1-2": 0.0,
+          "2-3": 0.0,
+          "3-4": 27.0,
+          "4-5": 0.0,
+          "5-6": 10.0,
+          "6-7": 0.0,
+          "7-8": 20.0,
+          "8-9": 17.0,
+          "9-10": 7.0
+        }
+      }
+    },
+    "bake": {
+      "keyframes": 285,
+      "seconds": 9.467
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
