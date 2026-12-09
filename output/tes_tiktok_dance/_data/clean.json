@@ -10,9 +10,13 @@
   },
   "segment": {
     "start_s": 14.5,
-    "end_s": 24.0,
-    "frames": 285,
-    "mode": "manual"
+    "end_s": 23.3,
+    "frames": 264,
+    "mode": "manual",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.386,
+      "jarak_pose_sesudah": 0.322
+    }
   },
   "video_seconds": 28.6,
   "tracked_ratio": 0.973,
