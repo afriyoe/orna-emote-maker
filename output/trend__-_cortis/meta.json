@@ -1,7 +1,7 @@
 {
   "name": "trend__-_cortis",
   "video": "input/trend__-_cortis.mp4",
-  "created": "2026-12-09 17:45 WIB",
+  "created": "2026-12-09 17:48 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 279,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.829,
-      "jarak_pose_sesudah": 0.341
+      "jarak_pose_sebelum": 0.82,
+      "jarak_pose_sesudah": 0.337
     }
   },
   "video_seconds": 13.1,
@@ -36,8 +36,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.9,
-      "asli": 0.8800000000000001
+      "halus": 0.9800000000000001,
+      "asli": 5.3
     }
   },
   "validation": {
@@ -48,7 +48,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.738,
+        "value": 0.741,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -67,7 +67,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.46,
+        "value": 1.17,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -114,7 +114,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 4.5,
+        "value": 4.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -127,7 +127,7 @@
           "5-6": 17.0,
           "6-7": 0.0,
           "7-8": 0.0,
-          "8-9": 17.0,
+          "8-9": 20.0,
           "9-10": 0.0
         }
       }
