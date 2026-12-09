@@ -2154,6 +2154,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
 EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.5"))     # Hz: cutoff when the joint is still
 EURO_LATE = os.environ.get("ORNA_EURO_LATE", "0") == "1"
 EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "1.2"))   # how fast the cutoff opens with speed
+EURO_TORSO_MIN = float(os.environ.get("ORNA_EURO_TORSO_MIN", "0"))
+EURO_TORSO_BETA = float(os.environ.get("ORNA_EURO_TORSO_BETA", "1.2"))
 ARM_FILTER = os.environ.get("ORNA_ARM_FILTER", "euro")      # euro | sg
 SG_WIN = int(os.environ.get("ORNA_SG_WIN", "9"))
 EURO_BONES = ["UpTorso", "HEAD"] + [f"FK_{x}.{s}" for s in ("L", "R") for x in ("UpperArm", "LowerArm", "Hand")]
@@ -2186,6 +2188,12 @@ def _euro_smooth(poses, keys):
     for b in EURO_BONES:
         if b not in poses[0]:
             continue
+        mc, bt = EURO_MIN, EURO_BETA
+        if b in ("UpTorso", "HEAD"):
+            # chest and head jitter far less than hands; the arm filter halved their isolations (stiff)
+            mc, bt = EURO_TORSO_MIN, EURO_TORSO_BETA
+            if mc <= 0:
+                continue
         Q = []
         for p in poses:
             qq = p[b].to_quaternion(); v = np.array(qq[:])
@@ -2200,8 +2208,8 @@ def _euro_smooth(poses, keys):
             mode = "wrap" if (len(Q) > 2 * SG_WIN and np.dot(Q[0], Q[-1]) > 0.98) else "interp"
             fb = savgol_filter(Q, SG_WIN, 2, axis=0, mode=mode)
         else:
-            f = _euro_pass(Q, dt, EURO_MIN, EURO_BETA)
-            fb = f + _euro_pass(Q[::-1].copy(), dt, EURO_MIN, EURO_BETA)[::-1]
+            f = _euro_pass(Q, dt, mc, bt)
+            fb = f + _euro_pass(Q[::-1].copy(), dt, mc, bt)[::-1]
         for k in range(len(poses)):
             v = fb[k].copy(); v /= np.linalg.norm(v) + 1e-12
             loc = poses[k][b].translation
