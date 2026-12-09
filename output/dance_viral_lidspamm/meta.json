@@ -1,9 +1,8 @@
 {
   "name": "dance_viral_lidspamm",
   "video": "input/dance_viral_lidspamm.mp4",
-  "created": "2026-12-09 07:54 WIB",
+  "created": "2026-12-09 12:42 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@lidspamm/video/7704898125239979295",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -14,52 +13,56 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.6,
-    "end_s": 12.1,
-    "frames": 285,
-    "mode": "otomatis (bagian paling aktif)"
+    "start_s": 2.33,
+    "end_s": 11.57,
+    "frames": 277,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.669,
+      "jarak_pose_sesudah": 0.286
+    }
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 0.982,
+  "tracked_ratio": 0.989,
   "orang_di_video": 2,
-  "lr_swaps_fixed": 1,
-  "tangan_tertutup_diisi_frame": 14,
+  "lr_swaps_fixed": 2,
+  "tangan_tertutup_diisi_frame": 10,
   "kaki_terlihat": {
     "L": 0.99,
-    "R": 1.0,
+    "R": 0.99,
     "naik_turun_cm": 3.1
   },
   "turns_repaired": [
     {
-      "start_s": 7.83,
+      "start_s": 7.57,
       "end_s": 9.1,
-      "turn_deg": -267,
-      "spin": false
+      "turn_deg": -336,
+      "spin": true
     }
   ],
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 5.16,
-      "asli": 2.7800000000000002
+      "halus": 8.760000000000002,
+      "asli": 7.13
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 9.2,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.845,
+        "value": 0.849,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
-        "value": 0.557,
+        "value": 0.561,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -71,28 +74,29 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.36,
+        "value": 1.97,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 1.1,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": false,
+        "warn": true,
         "detail": {
-          "LeftLowerLeg~RightFoot": 0.4,
-          "RightHand~RightUpperLeg": 0.4,
-          "LeftHand~LeftUpperLeg": 0.4
+          "LeftHand~LeftUpperLeg": 1.1,
+          "RightHand~RightUpperLeg": 0.4
         }
       },
       "tembus_badan_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand": 0.4
+        }
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -109,20 +113,26 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftFoot": 0.4,
+          "LeftLowerLeg": 0.4,
+          "LeftUpperLeg": 0.4,
+          "RightFoot": 0.4,
+          "RightLowerLeg": 0.4
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 0.0,
+        "value": 1.4,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 12.9,
+        "value": 25.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -130,19 +140,19 @@
           "0-1": 0.0,
           "1-2": 0.0,
           "2-3": 0.0,
-          "3-4": 27.0,
-          "4-5": 17.0,
-          "5-6": 27.0,
-          "6-7": 30.0,
-          "7-8": 3.0,
-          "8-9": 10.0,
-          "9-10": 7.0
+          "3-4": 23.0,
+          "4-5": 37.0,
+          "5-6": 73.0,
+          "6-7": 80.0,
+          "7-8": 7.0,
+          "8-9": 7.0,
+          "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 277,
+      "seconds": 9.2
     },
     "blender": "5.2.1 LTS"
   }
