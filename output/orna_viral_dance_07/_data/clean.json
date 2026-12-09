@@ -10,29 +10,29 @@
   },
   "segment": {
     "start_s": 0.3,
-    "end_s": 9.17,
-    "frames": 266,
+    "end_s": 9.1,
+    "frames": 264,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.568,
-      "jarak_pose_sesudah": 0.129
+      "jarak_pose_sebelum": 0.549,
+      "jarak_pose_sesudah": 0.123
     }
   },
   "video_seconds": 12.27,
   "tracked_ratio": 1.0,
   "orang_di_video": 1,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 5,
+  "tangan_tertutup_diisi_frame": 4,
   "kaki_terlihat": {
-    "L": 1.0,
-    "R": 1.0,
-    "naik_turun_cm": 1.1
+    "L": 0.99,
+    "R": 0.99,
+    "naik_turun_cm": 1.0
   },
   "turns_repaired": [
     {
       "start_s": 0.9,
-      "end_s": 1.53,
-      "turn_deg": -182,
+      "end_s": 1.5,
+      "turn_deg": -181,
       "spin": false
     },
     {
