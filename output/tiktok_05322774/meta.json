@@ -1,11 +1,11 @@
 {
   "name": "tiktok_05322774",
   "video": "input/tiktok_05322774.mp4",
-  "created": "2026-12-09 17:39 WIB",
+  "created": "2026-12-09 17:43 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@vlea20/video/7716907653305322774?q=dance%20viral&t=1796811985311",
   "settings": {
-    "orang": "terbesar",
+    "orang": "kiri",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
@@ -60,7 +60,7 @@
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 4
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
         "value": 0.425,
