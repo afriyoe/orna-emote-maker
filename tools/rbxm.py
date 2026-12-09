@@ -101,7 +101,7 @@ def read(data: bytes) -> list[Inst]:
             vals = None
             try:
                 if t == 0x01:
-                    s, _ = _strings(v, n); vals = [x.decode("utf-8", "replace") if pname != "ValuesAndTimes" else x for x in s]
+                    s, _ = _strings(v, n); vals = [x.decode("utf-8", "replace") if pname not in ("ValuesAndTimes", "AttributesSerialize") else x for x in s]
                 elif t == 0x02:
                     vals = [bool(x) for x in v[:n]]
                 elif t == 0x03:
