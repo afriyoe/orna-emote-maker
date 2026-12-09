@@ -1,7 +1,7 @@
 {
   "name": "orna_emot_viral_02",
   "video": "input/orna_emot_viral_02.mp4",
-  "created": "2026-12-09 03:24 WIB",
+  "created": "2026-12-09 12:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,10 +13,14 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.0,
-    "end_s": 11.5,
-    "frames": 285,
-    "mode": "otomatis (bagian paling aktif)"
+    "start_s": 1.77,
+    "end_s": 10.93,
+    "frames": 275,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.313,
+      "jarak_pose_sesudah": 0.194
+    }
   },
   "video_seconds": 15.0,
   "tracked_ratio": 1.0,
@@ -32,26 +36,26 @@
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 7.33,
-      "asli": 5.87
+      "halus": 6.550000000000001,
+      "asli": 4.71
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 9.13,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.84,
+        "value": 0.812,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 8
       },
       "geser_badan_maks_stud": {
-        "value": 0.354,
+        "value": 0.429,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -63,34 +67,26 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.8,
+        "value": 0.72,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 1.1,
+        "value": 0.7,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
-        "ok": true,
-        "warn": true,
-        "detail": {
-          "RightLowerArm~UpperTorso": 1.1,
-          "RightLowerArm~LowerTorso": 0.7,
-          "RightLowerArm~RightUpperLeg": 0.7,
-          "RightHand~LowerTorso": 0.7,
-          "RightHand~RightUpperLeg": 0.7,
-          "LeftHand~LeftUpperLeg": 0.7
-        }
-      },
-      "tembus_badan_persen": {
-        "value": 0.4,
-        "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "RightHand": 0.4,
-          "RightLowerArm": 0.4
+          "RightHand~RightUpperLeg": 0.7
         }
+      },
+      "tembus_badan_persen": {
+        "value": 0.0,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -107,45 +103,40 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftFoot": 0.4,
-          "LeftLowerLeg": 0.4,
-          "LeftUpperLeg": 0.4,
-          "RightFoot": 0.7
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.4,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 19.6,
+        "value": 21.8,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 13.0,
-          "1-2": 20.0,
-          "2-3": 23.0,
-          "3-4": 23.0,
-          "4-5": 7.0,
-          "5-6": 17.0,
+          "0-1": 27.0,
+          "1-2": 13.0,
+          "2-3": 30.0,
+          "3-4": 13.0,
+          "4-5": 0.0,
+          "5-6": 13.0,
           "6-7": 23.0,
-          "7-8": 13.0,
-          "8-9": 33.0,
-          "9-10": 7.0
+          "7-8": 20.0,
+          "8-9": 50.0,
+          "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 275,
+      "seconds": 9.133
     },
     "blender": "5.2.1 LTS"
   }
