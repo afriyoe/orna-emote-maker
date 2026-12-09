@@ -1,7 +1,7 @@
 {
   "name": "tiktok_09608212",
   "video": "input/tiktok_09608212.mp4",
-  "created": "2026-12-09 07:04 WIB",
+  "created": "2026-12-09 07:03 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@joanmendoza2121/video/7673788276909608212?q=dance%20viral&t=1796774444904",
   "settings": {
@@ -27,14 +27,14 @@
   "kaki_terlihat": {
     "L": 0.13,
     "R": 0.14,
-    "naik_turun_cm": 1.3
+    "naik_turun_cm": 1.2
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
-      "halus": 2.2800000000000002,
-      "asli": 1.92
+      "halus": 2.06,
+      "asli": 1.8399999999999999
     }
   },
   "validation": {
@@ -45,14 +45,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.841,
+        "value": 0.802,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.232,
+        "value": 0.255,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -64,7 +64,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.51,
+        "value": 0.5,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -111,20 +111,20 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 9.6,
+        "value": 10.3,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 27.0,
-          "1-2": 10.0,
+          "0-1": 10.0,
+          "1-2": 17.0,
           "2-3": 20.0,
-          "3-4": 3.0,
-          "4-5": 23.0,
+          "3-4": 7.0,
+          "4-5": 27.0,
           "5-6": 0.0,
           "6-7": 0.0,
-          "7-8": 0.0,
-          "8-9": 3.0,
+          "7-8": 7.0,
+          "8-9": 7.0,
           "9-10": 0.0
         }
       }
