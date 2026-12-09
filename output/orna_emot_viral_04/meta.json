@@ -1,7 +1,7 @@
 {
   "name": "orna_emot_viral_04",
   "video": "input/orna_emot_viral_04.mp4",
-  "created": "2026-12-09 17:28 WIB",
+  "created": "2026-12-09 17:30 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.469,
-      "jarak_pose_sesudah": 0.108
+      "jarak_pose_sebelum": 0.458,
+      "jarak_pose_sesudah": 0.11
     }
   },
   "video_seconds": 15.0,
@@ -48,7 +48,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.338,
+        "value": 0.339,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
