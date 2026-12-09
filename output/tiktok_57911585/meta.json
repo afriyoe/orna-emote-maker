@@ -1,11 +1,11 @@
 {
   "name": "tiktok_57911585",
   "video": "input/tiktok_57911585.mp4",
-  "created": "2026-12-09 17:36 WIB",
+  "created": "2026-12-09 17:40 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@tello.nelson1/video/7685453661257911585?q=dance%20viral&t=1796811985311",
   "settings": {
-    "orang": "kanan",
+    "orang": "terbesar",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
@@ -14,13 +14,13 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 8.17,
-    "end_s": 17.27,
-    "frames": 273,
+    "start_s": 0.03,
+    "end_s": 9.27,
+    "frames": 277,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.214,
-      "jarak_pose_sesudah": 0.191
+      "jarak_pose_sebelum": 0.319,
+      "jarak_pose_sesudah": 0.093
     }
   },
   "video_seconds": 17.77,
@@ -31,32 +31,32 @@
   "kaki_terlihat": {
     "L": 0.97,
     "R": 1.0,
-    "naik_turun_cm": 1.6
+    "naik_turun_cm": 1.7
   },
   "turns_repaired": [],
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 1.13,
-      "asli": 0.65
+      "halus": 1.4900000000000002,
+      "asli": 0.38
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.07,
+        "value": 9.2,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.792,
+        "value": 0.773,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.24,
+        "value": 0.306,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -68,20 +68,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.76,
+        "value": 0.52,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftHand~LeftUpperLeg": 0.7,
-          "RightHand~RightUpperLeg": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -118,27 +115,27 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 1.5,
+        "value": 1.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
           "0-1": 0.0,
           "1-2": 0.0,
-          "2-3": 3.0,
+          "2-3": 0.0,
           "3-4": 0.0,
           "4-5": 0.0,
-          "5-6": 0.0,
+          "5-6": 17.0,
           "6-7": 0.0,
           "7-8": 0.0,
-          "8-9": 10.0,
+          "8-9": 0.0,
           "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 273,
-      "seconds": 9.067
+      "keyframes": 277,
+      "seconds": 9.2
     },
     "blender": "5.2.1 LTS"
   }
