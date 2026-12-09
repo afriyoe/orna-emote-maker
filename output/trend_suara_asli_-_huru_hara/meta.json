@@ -1,7 +1,7 @@
 {
   "name": "trend_suara_asli_-_huru_hara",
   "video": "input/trend_suara_asli_-_huru_hara.mp4",
-  "created": "2026-12-09 07:02 WIB",
+  "created": "2026-12-09 07:04 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@4huruhara/video/7710178874113494293",
   "settings": {
@@ -20,34 +20,21 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 15.03,
-  "tracked_ratio": 0.847,
+  "tracked_ratio": 0.805,
   "orang_di_video": 3,
-  "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 148,
+  "lr_swaps_fixed": 41,
+  "tangan_tertutup_diisi_frame": 138,
   "kaki_terlihat": {
     "L": 0.53,
-    "R": 0.63,
+    "R": 0.64,
     "naik_turun_cm": 3.6
   },
-  "turns_repaired": [
-    {
-      "start_s": 9.0,
-      "end_s": 10.73,
-      "turn_deg": -491,
-      "spin": true
-    },
-    {
-      "start_s": 12.03,
-      "end_s": 12.87,
-      "turn_deg": -187,
-      "spin": false
-    }
-  ],
+  "turns_repaired": [],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 11.66,
-      "asli": 13.07
+      "halus": 13.690000000000001,
+      "asli": 13.47
     }
   },
   "validation": {
@@ -58,17 +45,17 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.787,
+        "value": 0.84,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 6
       },
       "geser_badan_maks_stud": {
-        "value": 0.528,
+        "value": 0.633,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -77,37 +64,38 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 3.55,
+        "value": 3.21,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 6.3,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
-        "ok": true,
-        "warn": false,
-        "detail": {
-          "LeftLowerLeg~RightFoot": 0.4,
-          "RightUpperArm~Head": 0.4
-        }
-      },
-      "tembus_badan_persen": {
-        "value": 3.9,
-        "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": true,
         "detail": {
-          "LeftHand": 3.9,
-          "LeftLowerArm": 3.2
+          "RightUpperArm~Head": 6.3,
+          "RightHand~RightUpperLeg": 0.7
+        }
+      },
+      "tembus_badan_persen": {
+        "value": 1.8,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightHand": 1.8
         }
       },
       "terpelintir_persen": {
-        "value": 0.0,
+        "value": 2.1,
         "limit": "0 (lengan/kaki berputar di porosnya)",
         "ok": true,
-        "warn": false,
-        "detail": {}
+        "warn": true,
+        "detail": {
+          "LeftUpperArm": 2.1
+        }
       },
       "siku_lutut_salah_persen": {
         "value": 0.0,
@@ -117,36 +105,35 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.7,
+        "value": 0.4,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftLowerLeg": 0.7,
-          "LeftUpperLeg": 0.7
+          "LeftHand": 0.4
         }
       },
       "frame_bermasalah_persen": {
-        "value": 4.9,
+        "value": 3.9,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 32.8,
+        "value": 33.2,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": true,
         "per_detik": {
-          "0-1": 13.0,
+          "0-1": 20.0,
           "1-2": 10.0,
           "2-3": 17.0,
-          "3-4": 17.0,
-          "4-5": 100.0,
-          "5-6": 37.0,
-          "6-7": 53.0,
-          "7-8": 13.0,
-          "8-9": 33.0,
+          "3-4": 0.0,
+          "4-5": 90.0,
+          "5-6": 57.0,
+          "6-7": 13.0,
+          "7-8": 30.0,
+          "8-9": 60.0,
           "9-10": 7.0
         }
       }
