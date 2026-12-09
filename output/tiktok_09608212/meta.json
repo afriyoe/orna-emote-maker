@@ -1,7 +1,7 @@
 {
   "name": "tiktok_09608212",
   "video": "input/tiktok_09608212.mp4",
-  "created": "2026-12-09 12:52 WIB",
+  "created": "2026-12-09 13:24 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,13 +13,13 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 5.33,
+    "start_s": 5.47,
     "end_s": 14.63,
-    "frames": 279,
+    "frames": 275,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.271,
-      "jarak_pose_sesudah": 0.143
+      "jarak_pose_sebelum": 0.259,
+      "jarak_pose_sesudah": 0.155
     }
   },
   "video_seconds": 15.03,
@@ -36,26 +36,26 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 2.5600000000000005,
-      "asli": 2.42
+      "halus": 1.22,
+      "asli": 1.54
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.27,
+        "value": 9.13,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.789,
+        "value": 0.793,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.337,
+        "value": 0.33,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,7 +67,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.41,
+        "value": 0.22,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -114,27 +114,27 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 12.8,
+        "value": 6.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 30.0,
+          "0-1": 10.0,
           "1-2": 10.0,
-          "2-3": 30.0,
-          "3-4": 7.0,
-          "4-5": 27.0,
+          "2-3": 23.0,
+          "3-4": 0.0,
+          "4-5": 7.0,
           "5-6": 0.0,
           "6-7": 0.0,
-          "7-8": 3.0,
-          "8-9": 7.0,
+          "7-8": 0.0,
+          "8-9": 3.0,
           "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 279,
-      "seconds": 9.267
+      "keyframes": 275,
+      "seconds": 9.133
     },
     "blender": "5.2.1 LTS"
   }
