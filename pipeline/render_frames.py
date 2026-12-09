@@ -6,6 +6,7 @@ which side of the body faces the camera, on a dark background with a floor and s
 from __future__ import annotations
 
 import argparse
+import os
 import math
 import sys
 from pathlib import Path
@@ -77,10 +78,16 @@ def main(argv=None):
     a.outdir.mkdir(parents=True, exist_ok=True)
     bpy.ops.wm.open_mainfile(filepath=str(a.blend))
     sc = setup_scene(a.width, a.height, a.angle, a.transparent, a.tight)
-    for f in range(sc.frame_start, sc.frame_end + 1):
-        sc.frame_set(f)
-        sc.render.filepath = str(a.outdir / f"r_{f:04d}.png")
-        bpy.ops.render.render(write_still=True)
+    if os.environ.get("ORNA_RENDER_PER_FRAME") == "1":
+        for f in range(sc.frame_start, sc.frame_end + 1):
+            sc.frame_set(f)
+            sc.render.filepath = str(a.outdir / f"r_{f:04d}.png")
+            bpy.ops.render.render(write_still=True)
+    else:
+        # one animation render: far less per-frame overhead than one render call per frame
+        sc.render.filepath = str(a.outdir / "r_####")
+        sc.render.use_file_extension = True
+        bpy.ops.render.render(animation=True)
     print("rendered", sc.frame_end - sc.frame_start + 1)
 
 
