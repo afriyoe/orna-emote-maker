@@ -1,7 +1,7 @@
 {
   "name": "orna_emot_viral_04",
   "video": "input/orna_emot_viral_04.mp4",
-  "created": "2026-12-09 03:19 WIB",
+  "created": "2026-12-09 12:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,10 +13,14 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 0.6,
-    "end_s": 10.1,
-    "frames": 285,
-    "mode": "otomatis (bagian paling aktif)"
+    "start_s": 0.63,
+    "end_s": 9.93,
+    "frames": 279,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.317,
+      "jarak_pose_sesudah": 0.187
+    }
   },
   "video_seconds": 15.0,
   "tracked_ratio": 1.0,
@@ -32,26 +36,26 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.22000000000000003,
-      "asli": 0.22000000000000003
+      "halus": 0.30000000000000004,
+      "asli": 0.16000000000000003
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 9.27,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.704,
+        "value": 0.725,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.255,
+        "value": 0.276,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -63,7 +67,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.28,
+        "value": 0.35,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -110,12 +114,12 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 1.1,
+        "value": 1.5,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 10.0,
+          "0-1": 13.0,
           "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 0.0,
@@ -129,8 +133,8 @@
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 279,
+      "seconds": 9.267
     },
     "blender": "5.2.1 LTS"
   }
