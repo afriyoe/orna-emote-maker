@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_01",
   "video": "input/orna_emote_viral_01.mp4",
-  "created": "2026-12-09 17:27 WIB",
+  "created": "2026-12-09 17:30 WIB",
   "status": "ok",
   "settings": {
     "orang": "tengah",
@@ -19,7 +19,7 @@
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
       "jarak_pose_sebelum": 0.312,
-      "jarak_pose_sesudah": 0.214
+      "jarak_pose_sesudah": 0.21
     }
   },
   "video_seconds": 14.33,
@@ -36,8 +36,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 4.1000000000000005,
-      "asli": 4.91
+      "halus": 4.65,
+      "asli": 4.57
     }
   },
   "validation": {
@@ -48,14 +48,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.835,
+        "value": 0.802,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 1
       },
       "geser_badan_maks_stud": {
-        "value": 0.401,
+        "value": 0.348,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,17 +67,20 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.15,
+        "value": 0.82,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": false,
-        "detail": {}
+        "warn": true,
+        "detail": {
+          "LeftHand~LeftUpperLeg": 1.1,
+          "LeftLowerArm~LeftUpperLeg": 0.4
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -120,11 +123,11 @@
         "warn": false,
         "per_detik": {
           "0-1": 10.0,
-          "1-2": 50.0,
+          "1-2": 47.0,
           "2-3": 27.0,
           "3-4": 20.0,
           "4-5": 17.0,
-          "5-6": 7.0,
+          "5-6": 10.0,
           "6-7": 20.0,
           "7-8": 10.0,
           "8-9": 14.0

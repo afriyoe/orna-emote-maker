@@ -16,11 +16,11 @@
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 8.9 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.835 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.401 | sekecil mungkin (< 1.0) | ✅ |
+| Gerak tercepat (stud/frame) | 0.802 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.348 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
-| Kaki meluncur (stud/detik) | 1.15 | kecil (telapak menapak diam) | ✅ |
-| Tembus (mesh asli patung, % frame) | 0.0 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
+| Kaki meluncur (stud/detik) | 0.82 | kecil (telapak menapak diam) | ✅ |
+| Tembus (mesh asli patung, % frame) | 1.1 | 0 (mesh asli patung: lengan/kaki masuk badan) | ⚠️ |
 | Tembus badan (% frame, badan blocky + manusia tinggi) | 0.0 | 0 (siku/lengan/tangan masuk badan) | ✅ |
 | Lengan/kaki terpelintir (% frame) | 0.0 | 0 (lengan/kaki berputar di porosnya) | ✅ |
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
@@ -28,7 +28,7 @@
 | Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
 | Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 20.5 | kecil (dibanding gerak di video) | ✅ |
 
-**Detik yang paling beda dengan video:** 1-2 (50%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
+**Detik yang paling beda dengan video:** 1-2 (47%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
 
 ## File
 
@@ -44,4 +44,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-09 17:27 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-09 17:30 WIB · Blender 5.2.1 LTS_
