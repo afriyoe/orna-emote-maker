@@ -30,10 +30,10 @@ def normalise_video(src: Path, dst: Path) -> None:
         raise RuntimeError(f"Video tidak bisa dibaca/diubah oleh ffmpeg: {r.stderr.strip()[-400:]}")
 
 
-def _landmarker(model: Path, mode, num_poses: int):
+def _landmarker(model: Path, mode, num_poses: int, masks: bool = False):
     opts = vision.PoseLandmarkerOptions(
         base_options=BaseOptions(model_asset_path=str(model)),
-        running_mode=mode, num_poses=num_poses,
+        running_mode=mode, num_poses=num_poses, output_segmentation_masks=masks,
         min_pose_detection_confidence=0.4, min_pose_presence_confidence=0.4,
         min_tracking_confidence=0.4)
     return vision.PoseLandmarker.create_from_options(opts)
@@ -179,7 +179,8 @@ def _parse(res, hsv, W, H, box=None, flip=False):
     """MediaPipe result (full frame or a crop, optionally mirrored) -> candidate people in full-frame coords."""
     out = []
     X0, Y0, cw, ch = box if box else (0, 0, W, H)
-    for pl, wl in zip(res.pose_landmarks, res.pose_world_landmarks):
+    segs = list(getattr(res, "segmentation_masks", None) or [])
+    for k, (pl, wl) in enumerate(zip(res.pose_landmarks, res.pose_world_landmarks)):
         I = np.array([[q.x, q.y, q.z, q.visibility] for q in pl])
         Wd = np.array([[q.x, q.y, q.z] for q in wl])
         if flip:
@@ -192,8 +193,14 @@ def _parse(res, hsv, W, H, box=None, flip=False):
         if hp[1] < sh[1] + 0.02:            # upside-down skeleton = detection error
             continue
         torso = max(np.linalg.norm((sh - hp) * [W / H, 1]), 0.03)
+        mask = None
+        if box is None and not flip and k < len(segs):
+            try:      # this person's silhouette, 1/8 size (to tell their limbs from a neighbour's)
+                mask = np.asarray(segs[k].numpy_view())[::MASK_STEP, ::MASK_STEP] > 0.5
+            except Exception:  # noqa: BLE001
+                mask = None
         out.append({"img": I, "world": Wd, "hip": hp, "sh": sh, "torso": torso,
-                    "app": _appearance(hsv, I[:, :2], I[:, 3], W, H)})
+                    "app": _appearance(hsv, I[:, :2], I[:, 3], W, H), "mask": mask})
     return out
 
 
@@ -203,7 +210,7 @@ def _detect_all(video: Path, model: Path):
     are tried again on a close crop around the last person seen, and mirrored: that often finds them."""
     cap = cv2.VideoCapture(str(video))
     W = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)); H = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    det = _landmarker(model, vision.RunningMode.IMAGE, 5)
+    det = _landmarker(model, vision.RunningMode.IMAGE, 5, masks=SEG_MASKS)
     frames = []
     last_box = None
 
@@ -385,13 +392,24 @@ def _select_track(frames, W, H, start_hip, n_iter: int = 3, max_gap: int = 24):
 
 RTM_URL = ("https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/"
            "rtmpose-x_simcc-body7_pt-body7_700e-384x288-71d7b7e9_20230629.zip")
+SEG_MASKS = os.environ.get("ORNA_SEG_MASKS", "0") == "1"
+MASK_STEP = 8
 RTM_BODY_BOX = os.environ.get("ORNA_RTM_BODY_BOX", "0") == "1"
 COCO2MP = {0: 0, 1: 2, 2: 5, 3: 7, 4: 8, 5: 11, 6: 12, 7: 13, 8: 14, 9: 15, 10: 16,
            11: 23, 12: 24, 13: 25, 14: 26, 15: 27, 16: 28}
 FOLLOW = {15: (17, 19, 21), 16: (18, 20, 22), 27: (29, 31), 28: (30, 32)}
 
 
-def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, rtm: Path | None) -> dict:
+def _dilate(m, r=2):
+    out = m.copy()
+    for dy in range(-r, r + 1):
+        for dx in range(-r, r + 1):
+            out |= np.roll(np.roll(m, dy, 0), dx, 1)
+    return out
+
+
+def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, rtm: Path | None,
+                   own_m=None, oth_m=None) -> dict:
     """Second, more accurate 2D read of the tracked person (RTMPose-x, run on a box around her).
     MediaPipe often loses folded arms (a fist in front of the chest, wrist put on the elbow) and baggy
     sleeves; RTMPose reads those correctly. Joints it is sure about replace MediaPipe's 2D points
@@ -404,7 +422,7 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
         print(f"RTMPose tidak tersedia ({e}); pakai MediaPipe saja", flush=True)
         return {"rtmpose": False}
     cap = cv2.VideoCapture(str(video))
-    fixed = used = 0
+    fixed = used = masked = 0
     try:
         for t in range(len(imgl)):
             ok, img = cap.read()
@@ -420,6 +438,8 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
             x0, y0 = pts[vis].min(0); x1, y1 = pts[vis].max(0)
             px, py = (x1 - x0) * 0.2 + 10, (y1 - y0) * 0.1 + 10
             box = [max(0, x0 - px), max(0, y0 - py), min(W, x1 + px), min(H, y1 + py)]
+            om = own_m[t] if own_m is not None and t < len(own_m) else None
+            xm = oth_m[t] if oth_m is not None and t < len(oth_m) else None
             if RTM_BODY_BOX:
                 # the box also covers where stretched arms can be (from the body size), not only MediaPipe's
                 # arm points: when MediaPipe folds a stretched arm in, its own box cut the real arm off
@@ -437,8 +457,22 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
             if agree > 0.5 * torso:
                 continue
             used += 1
+            # silhouettes: a limb point lying on ANOTHER person and not on ours belongs to them
+            reject = set()
+            if om is not None and xm is not None:
+                omd = _dilate(om, 2)
+                for c in (7, 8, 9, 10, 13, 14, 15, 16):
+                    yy = int(min(max(k[c][1], 0), H - 1)) // MASK_STEP; xx = int(min(max(k[c][0], 0), W - 1)) // MASK_STEP
+                    yy = min(yy, om.shape[0] - 1); xx = min(xx, om.shape[1] - 1)
+                    if xm[yy, xx] and not omd[yy, xx]:
+                        reject.add(c)
+                        if c in (7, 8):
+                            reject.add(c + 2)      # elbow on someone else -> its wrist too
+                        if c in (13, 14):
+                            reject.add(c + 2)
+                masked += len(reject)
             for c, m in COCO2MP.items():
-                if sc[c] < 0.45:
+                if sc[c] < 0.45 or c in reject:
                     continue
                 new = k[c] / [W, H]
                 d = new - I[m, :2]
@@ -450,7 +484,7 @@ def refine_rtmpose(video: Path, imgl: list, valid: np.ndarray, W: int, H: int, r
                     I[f, :2] += d
     finally:
         cap.release()
-    return {"rtmpose": True, "rtmpose_frames": used, "rtmpose_joints_fixed": fixed}
+    return {"rtmpose": True, "rtmpose_frames": used, "rtmpose_joints_fixed": fixed, "rtmpose_tolak_orang_lain": masked}
 
 
 def _fix_jumps(frames, choice, W, H, win: int = 15):
@@ -506,7 +540,13 @@ def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = Non
         else:
             q = frames[t][c]; world.append(q["world"]); imgl.append(q["img"]); valid.append(True)
     valid = np.array(valid, bool)
-    extra = refine_rtmpose(video, imgl, valid, W, H, rtm) if valid.any() else {}
+    own_m, oth_m = [], []
+    for t, c in enumerate(choice):
+        om = frames[t][c].get("mask") if c is not None else None
+        others = [q.get("mask") for j, q in enumerate(frames[t]) if j != c and q.get("mask") is not None]
+        own_m.append(om)
+        oth_m.append(np.logical_or.reduce(others) if others else None)
+    extra = refine_rtmpose(video, imgl, valid, W, H, rtm, own_m, oth_m) if valid.any() else {}
     if len(valid) == 0:
         raise RuntimeError("Video kosong atau tidak bisa dibaca.")
     if valid.mean() < 0.5:

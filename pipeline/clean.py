@@ -53,6 +53,7 @@ def to_blender(world: np.ndarray) -> np.ndarray:
     return np.stack([-world[..., 0], -world[..., 2], -world[..., 1]], axis=-1)
 
 
+LOOP_REFINE = os.environ.get("ORNA_LOOP_REFINE", "1") == "1"
 SWAY_SPLIT = os.environ.get("ORNA_SWAY_SPLIT", "1") == "1"
 ROOTX_MAX = float(os.environ.get("ORNA_ROOTX_MAX", "0.55"))
 LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
@@ -411,6 +412,30 @@ def choose_segment(W: np.ndarray, start, dur: float) -> tuple[int, int, str]:
     return s, e, "manual"
 
 
+def refine_loop(W: np.ndarray, c0: int, c1: int, manual_start: bool) -> tuple[int, int, float, float]:
+    """Pick loop points whose poses (and motion direction) match, so the end needs little blending into
+    the start (a big blend makes the last half second rush). End may come up to 0.8 s earlier, start may
+    move 0.3 s (only when chosen automatically). Returns c0, c1, distance before, distance after."""
+    n = len(W)
+    J = [11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28, 0]
+    rel = W[:, J] - (W[:, 23:24] + W[:, 24:25]) / 2
+    vel = np.zeros_like(rel); vel[1:] = rel[1:] - rel[:-1]
+
+    def dist(a, b):
+        return float(np.mean(np.linalg.norm(rel[a] - rel[b], axis=-1)) +
+                     4.0 * np.mean(np.linalg.norm(vel[a] - vel[min(b + 1, n - 1)], axis=-1)))
+    d0 = dist(c1, c0)
+    seg = c1 - c0
+    best = (d0, c0, c1)
+    starts = [c0] if manual_start else range(max(0, c0 - 9), min(n - 1, c0 + 10))
+    for s0 in starts:
+        for e in range(max(s0 + int(0.85 * seg), c1 - 24), min(n - 1, s0 + seg) + 1):
+            d = dist(e, s0)
+            if d < best[0] - 1e-9:
+                best = (d, s0, e)
+    return best[1], best[2], d0, best[0]
+
+
 def loop_blend(arr: np.ndarray, c0: int, c1: int, target) -> None:
     n = min(int(round(0.45 * FPS)), (c1 - c0) // 4)
     for k in range(n):
@@ -433,6 +458,10 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     turns = repair_turns(W, depthf, st.kedalaman)
 
     c0, c1, mode = choose_segment(W, st.mulai, st.durasi)
+    loop_fit = None
+    if st.loop and LOOP_REFINE:
+        c0, c1, d_before, d_after = refine_loop(W, c0, c1, st.mulai != "auto")
+        loop_fit = {"jarak_pose_sebelum": round(d_before, 3), "jarak_pose_sesudah": round(d_after, 3)}
     if st.loop:
         loop_blend(W, c0, c1, W[c0].copy())
 
@@ -476,7 +505,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),
-                    "frames": c1 - c0 + 1, "mode": mode},
+                    "frames": c1 - c0 + 1, "mode": mode, "titik_loop": loop_fit},
         "video_seconds": round(len(W) / FPS, 2),
         "tracked_ratio": round(float(valid.mean()), 3),
         "orang_di_video": int(d["people"]) if "people" in d else None,
