@@ -939,6 +939,8 @@ class Retargeter:
 SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "1.0"))
 CHEST_COMP = float(os.environ.get("ORNA_CHEST_COMP", "0.5"))
 ROOT_SCALE_XY = os.environ.get("ORNA_ROOT_SCALE_XY", "1") == "1"
+FOOT_PIC = float(os.environ.get("ORNA_FOOT_PIC", "1.0"))        # pull ankles onto the video foot position (picture x)
+FOOT_PIC_MAX = float(os.environ.get("ORNA_FOOT_PIC_MAX", "0.2"))  # x leg length
 STEP_LIFT = float(os.environ.get("ORNA_STEP_LIFT", "0.06"))     # x leg length, lift of a foot that travels while "standing"
 STEP_SPEED = float(os.environ.get("ORNA_STEP_SPEED", "0.012"))  # x leg length per frame = travelling
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
@@ -952,8 +954,8 @@ SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
 IK_DEPTH = os.environ.get("ORNA_IK_DEPTH", "1") == "1"
 IK_MESH = os.environ.get("ORNA_IK_MESH", "1") == "1"
-HEAD_FOLLOW = float(os.environ.get("ORNA_HEAD_FOLLOW", "0.8"))
-HIP_ROLL = float(os.environ.get("ORNA_HIP_ROLL", "0.7"))
+HEAD_FOLLOW = float(os.environ.get("ORNA_HEAD_FOLLOW", "1.0"))
+HIP_ROLL = float(os.environ.get("ORNA_HIP_ROLL", "1.0"))
 SPEED_LIMIT = 0.85   # studs per frame (Roblox rejects emotes that move > 1 stud between frames)
 
 
@@ -1971,6 +1973,52 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
 FOOT_LOCK = os.environ.get("ORNA_FOOT_LOCK", "1") == "1"
 
 
+def _picture_ankles(world, keys, ank):
+    """Move each ankle sideways (picture x) onto where the video shows that foot, relative to the hips and
+    scaled by leg length. Only where both feet are clearly visible and not at the frame edge. Depth and
+    height stay as solved (the floor contacts handle height)."""
+    I = _MOTION_I.get("I")
+    if I is None:
+        return False
+    asp = _MOTION_I.get("aspect", 0.5625)
+    nk = len(keys)
+    idx = [min(i, len(I) - 1) for i in keys]
+    J = I[idx].copy(); J[:, :, 1] = J[:, :, 1] / asp
+    vis = (J[:, 27, 3] > 0.6) & (J[:, 28, 3] > 0.6) & (I[idx, 27, 1] < 0.95) & (I[idx, 28, 1] < 0.95)
+    if vis.sum() < max(6, 0.2 * nk):
+        return False
+    hipv = (J[:, 23, :2] + J[:, 24, :2]) / 2
+    legv = np.concatenate([np.linalg.norm(J[vis, 23, :2] - J[vis, 27, :2], axis=1),
+                           np.linalg.norm(J[vis, 24, :2] - J[vis, 28, :2], axis=1)])
+    Lv = float(np.percentile(legv, 90))
+    if Lv < 1e-4:
+        return False
+    rx = {}; vx = {}
+    for s, j in (("L", 27), ("R", 28)):
+        Hc = [(world["L"][q][0] + world["R"][q][0]) / 2 for q in range(nk)]
+        rx[s] = np.array([ank[s][q].x - Hc[q].x for q in range(nk)])
+        vx[s] = (J[:, j, 0] - hipv[:, 0])
+    Lr = float(np.median([(world[s][q][1] - world[s][q][0]).length + (world[s][q][2] - world[s][q][1]).length
+                          for s in ("L", "R") for q in range(nk)]))
+    allr = np.concatenate([rx["L"][vis], rx["R"][vis]]); allv = np.concatenate([vx["L"][vis], vx["R"][vis]])
+    c = np.corrcoef(allr, allv)[0, 1] if allr.std() > 1e-6 and allv.std() > 1e-6 else 0.0
+    if not np.isfinite(c) or abs(c) < 0.3:
+        return False                       # the picture and the solve disagree too much to trust either
+    sx = 1.0 if c > 0 else -1.0
+    sc = Lr / Lv
+    for s in ("L", "R"):
+        want = sx * vx[s] * sc
+        d = np.where(vis, want - rx[s], 0.0)
+        # smooth the correction a little (tracking jitter) and keep it bounded
+        if nk >= 5:
+            d = np.convolve(np.pad(d, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+        d = np.clip(d * FOOT_PIC, -FOOT_PIC_MAX * Lr, FOOT_PIC_MAX * Lr)
+        for q in range(nk):
+            if vis[q] or abs(d[q]) > 1e-4:
+                ank[s][q] = Vector((ank[s][q].x + d[q], ank[s][q].y, ank[s][q].z))
+    return True
+
+
 def _foot_lock(arm, sc, poses, keys, n, loop):
     """Final footplant cleanup (Kovar et al., 'Footskate Cleanup for Motion Capture Editing'): every
     stretch where the video shows a foot on the floor keeps that ankle at ONE spot (the mean of the
@@ -1990,6 +2038,10 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                              pb[f"FK_Foot.{s}"].head.copy()))
     out = [dict(p) for p in poses]
     targets = {s: [None] * nk for s in ("L", "R")}
+    # where the ankles should be: the solved pose, moved sideways onto the video's foot position in the
+    # picture (the leg angles alone left each foot 8-12 % of a leg off -> steps not where the dancer stepped)
+    ank = {s: [world[s][q][2].copy() for q in range(nk)] for s in ("L", "R")}
+    picfix = _picture_ankles(world, keys, ank) if FOOT_PIC > 0 else False
     moving = {s: np.zeros(nk, bool) for s in ("L", "R")}
     steplen = {s: 0.0 for s in ("L", "R")}
     for s, j in (("L", 0), ("R", 1)):
@@ -2007,7 +2059,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         # floor) is really a quick step: gliding it looked like ice skating. Mark those keys as steps;
         # they get a small lift below and the stance is split around them.
         if STEP_LIFT > 0:
-            xy = np.array([(world[s][q][2].x, world[s][q][2].y) for q in range(nk)])
+            xy = np.array([(ank[s][q].x, ank[s][q].y) for q in range(nk)])
             legl = (world[s][0][1] - world[s][0][0]).length + (world[s][0][2] - world[s][0][1]).length
             sp = np.zeros(nk)
             if nk > 2:
@@ -2043,7 +2095,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             k = e + 1
         EASE = 2
         for k, e in segs:
-            xs = [world[s][q][2] for q in range(k, e + 1)]
+            xs = [ank[s][q] for q in range(k, e + 1)]
             mx = sum(v.x for v in xs) / len(xs); my = sum(v.y for v in xs) / len(xs)
             # the whole stance stands still; the blend in/out happens while the foot is in the air
             for q in range(max(0, k - EASE), min(nk, e + EASE + 1)):
@@ -2054,7 +2106,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                         continue
                     dq = (k - q) if q < k else (q - e)
                     u = 1.0 - dq / (EASE + 1); u = u * u * (3 - 2 * u)
-                a = world[s][q][2]
+                a = ank[s][q]
                 targets[s][q] = Vector((a.x + (mx - a.x) * u, a.y + (my - a.y) * u, a.z))
     # lift the stepping feet: a small arc over each run of 'moving' keys (lower when both feet step
     # at the same moment, so a spin reads as quick little steps, not a jump)
@@ -2071,10 +2123,15 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             m_ = e - q + 1
             for r in range(q, e + 1):
                 u = (r - q + 1) / (m_ + 1)
-                a = world[s][r][2]
+                a = ank[s][r]
                 base_t = targets[s][r] if targets[s][r] is not None else a
                 targets[s][r] = Vector((base_t.x, base_t.y, a.z + h * math.sin(math.pi * u)))
             q = e + 1
+    if picfix:
+        for s in ("L", "R"):
+            for q in range(nk):
+                if targets[s][q] is None and (ank[s][q] - world[s][q][2]).length > 1e-3:
+                    targets[s][q] = ank[s][q]
     hipw = (world["R"][0][0] - world["L"][0][0]).length
     MB = _MeshBody(arm)
     LL = [x for x in ("LeftUpperLeg", "LeftLowerLeg", "LeftFoot") if x in MB.parts]
@@ -2103,7 +2160,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             corr = T - A0
             if corr.length < 1e-3:
                 continue
-            cap = 0.12 * (l1 + l2)                # only clean small skating; a real step is left alone
+            cap = (0.12 + (FOOT_PIC_MAX if picfix else 0.0)) * (l1 + l2)   # small skating + picture fix
             if corr.length > cap:
                 T = A0 + corr * (cap / corr.length)
             d = T - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
