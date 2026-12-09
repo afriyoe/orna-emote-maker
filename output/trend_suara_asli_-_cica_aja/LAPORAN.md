@@ -6,29 +6,29 @@
 
 ## Bagian video
 
-- Diambil dari detik **3.4 – 12.33** (otomatis (bagian paling aktif))
-- Panjang emote: **8.9 detik** (268 frame, 30 fps)
+- Diambil dari detik **5.27 – 14.7** (otomatis (bagian paling aktif))
+- Panjang emote: **9.4 detik** (283 frame, 30 fps)
 - Orang yang diambil: **kanan**
-- Orang terlacak di 99% frame video
+- Orang terlacak di 98% frame video
 
 ## Validasi emote Roblox
 
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
-| Durasi (detik) | 8.9 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.704 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.533 | sekecil mungkin (< 1.0) | ✅ |
+| Durasi (detik) | 9.4 | < 10 | ✅ |
+| Gerak tercepat (stud/frame) | 0.636 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.678 | sekecil mungkin (< 1.0) | ⚠️ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
-| Kaki meluncur (stud/detik) | 2.23 | kecil (telapak menapak diam) | ⚠️ |
-| Tembus (mesh asli patung, % frame) | 1.5 | 0 (mesh asli patung: lengan/kaki masuk badan) | ⚠️ |
+| Kaki meluncur (stud/detik) | 1.38 | kecil (telapak menapak diam) | ✅ |
+| Tembus (mesh asli patung, % frame) | 0.7 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
 | Tembus badan (% frame, badan blocky + manusia tinggi) | 0.0 | 0 (siku/lengan/tangan masuk badan) | ✅ |
 | Lengan/kaki terpelintir (% frame) | 0.0 | 0 (lengan/kaki berputar di porosnya) | ✅ |
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
 | Gerak patah/kedutan (% frame) | 0.0 | 0 (berputar > 35° per frame) | ✅ |
 | Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
-| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 5.5 | kecil (dibanding gerak di video) | ✅ |
+| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 4.5 | kecil (dibanding gerak di video) | ✅ |
 
-**Detik yang paling beda dengan video:** 8-9 (50%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
+**Detik yang paling beda dengan video:** 6-7 (40%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
 
 ## File
 
@@ -44,4 +44,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-09 17:45 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-09 17:48 WIB · Blender 5.2.1 LTS_

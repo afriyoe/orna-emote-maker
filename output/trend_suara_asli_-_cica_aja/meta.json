@@ -1,7 +1,7 @@
 {
   "name": "trend_suara_asli_-_cica_aja",
   "video": "input/trend_suara_asli_-_cica_aja.mp4",
-  "created": "2026-12-09 17:45 WIB",
+  "created": "2026-12-09 17:48 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -13,18 +13,18 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 3.4,
-    "end_s": 12.33,
-    "frames": 268,
+    "start_s": 5.27,
+    "end_s": 14.7,
+    "frames": 283,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 1.06,
-      "jarak_pose_sesudah": 0.21
+      "jarak_pose_sebelum": 0.314,
+      "jarak_pose_sesudah": 0.233
     }
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 0.991,
-  "orang_di_video": 2,
+  "tracked_ratio": 0.984,
+  "orang_di_video": 3,
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 0,
   "kaki_terlihat": {
@@ -36,29 +36,29 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 1.85,
-      "asli": 1.7599999999999998
+      "halus": 1.25,
+      "asli": 2.1100000000000003
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 8.9,
+        "value": 9.4,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.704,
+        "value": 0.636,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.533,
+        "value": 0.678,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -67,18 +67,18 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.23,
+        "value": 1.38,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 1.5,
+        "value": 0.7,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "detail": {
-          "LeftHand~LeftUpperLeg": 1.5
+          "LeftHand~LeftUpperLeg": 0.7
         }
       },
       "tembus_badan_persen": {
@@ -116,7 +116,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 5.5,
+        "value": 4.5,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -127,15 +127,16 @@
           "3-4": 0.0,
           "4-5": 0.0,
           "5-6": 0.0,
-          "6-7": 0.0,
+          "6-7": 40.0,
           "7-8": 0.0,
-          "8-9": 50.0
+          "8-9": 0.0,
+          "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 268,
-      "seconds": 8.9
+      "keyframes": 283,
+      "seconds": 9.4
     },
     "blender": "5.2.1 LTS"
   }
