@@ -1,7 +1,7 @@
 {
   "name": "tes_link_tiktok",
   "video": "input/tes_link_tiktok.mp4",
-  "created": "2026-12-09 03:18 WIB",
+  "created": "2026-12-09 12:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "kanan",
@@ -14,9 +14,13 @@
   },
   "segment": {
     "start_s": 14.5,
-    "end_s": 24.0,
-    "frames": 285,
-    "mode": "manual"
+    "end_s": 23.5,
+    "frames": 270,
+    "mode": "manual",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.619,
+      "jarak_pose_sesudah": 0.435
+    }
   },
   "video_seconds": 28.6,
   "tracked_ratio": 0.971,
@@ -39,26 +43,26 @@
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 4.62,
-      "asli": 3.5
+      "halus": 4.35,
+      "asli": 3.5600000000000005
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 8.97,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.824,
+        "value": 0.828,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.356,
+        "value": 0.377,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -70,17 +74,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.43,
+        "value": 1.32,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftLowerLeg~RightFoot": 0.4
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -119,7 +125,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 15.5,
+        "value": 14.8,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -128,25 +134,24 @@
           "1-2": 3.0,
           "2-3": 30.0,
           "3-4": 0.0,
-          "4-5": 3.0,
+          "4-5": 7.0,
           "5-6": 33.0,
           "6-7": 20.0,
           "7-8": 20.0,
-          "8-9": 27.0,
-          "9-10": 0.0
+          "8-9": 10.0
         }
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 270,
+      "seconds": 8.967
     },
     "blender": "5.2.1 LTS"
   },
   "promo": {
     "file": "promo_tiktok.mp4",
     "cover": "promo_cover.jpg",
-    "created": "2026-12-09 03:28 WIB",
+    "created": "2026-12-09 12:52 WIB",
     "produk": 3,
     "audio": true,
     "judul": "ORNA Spin Dance",
