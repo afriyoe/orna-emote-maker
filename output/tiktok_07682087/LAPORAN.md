@@ -10,26 +10,26 @@
 - Panjang emote: **9.47 detik** (285 frame, 30 fps)
 - Orang yang diambil: **kanan**
 - Sumber: https://www.tiktok.com/@lisiandfabi/video/7712888107707682087?q=dance%20viral&t=1796774444904
-- Orang terlacak di 98% frame video
+- Orang terlacak di 100% frame video
 
 ## Validasi emote Roblox
 
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
 | Durasi (detik) | 9.47 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.816 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.562 | sekecil mungkin (< 1.0) | ✅ |
+| Gerak tercepat (stud/frame) | 0.829 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.558 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
-| Kaki meluncur (stud/detik) | 1.22 | kecil (telapak menapak diam) | ✅ |
-| Tembus (mesh asli patung, % frame) | 0.4 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
+| Kaki meluncur (stud/detik) | 1.44 | kecil (telapak menapak diam) | ✅ |
+| Tembus (mesh asli patung, % frame) | 0.0 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
 | Tembus badan (% frame, badan blocky + manusia tinggi) | 0.0 | 0 (siku/lengan/tangan masuk badan) | ✅ |
 | Lengan/kaki terpelintir (% frame) | 0.0 | 0 (lengan/kaki berputar di porosnya) | ✅ |
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
-| Gerak patah/kedutan (% frame) | 0.0 | 0 (berputar > 35° per frame) | ✅ |
-| Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
-| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 44.6 | kecil (dibanding gerak di video) | ⚠️ |
+| Gerak patah/kedutan (% frame) | 0.4 | 0 (berputar > 35° per frame) | ✅ |
+| Total frame bermasalah (%) | 0.4 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
+| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 43.5 | kecil (dibanding gerak di video) | ⚠️ |
 
-**Detik yang paling beda dengan video:** 1-2 (63%), 4-5 (63%), 3-4 (57%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
+**Detik yang paling beda dengan video:** 4-5 (63%), 1-2 (57%), 7-8 (53%) – bisa diperbaiki dengan **Revisi sebagian** di dashboard.
 
 ## File
 

@@ -20,10 +20,10 @@
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 12.2,
-  "tracked_ratio": 0.978,
+  "tracked_ratio": 1.0,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 31,
+  "tangan_tertutup_diisi_frame": 36,
   "kaki_terlihat": {
     "L": 0.98,
     "R": 0.98,
@@ -33,8 +33,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 9.12,
-      "asli": 8.82
+      "halus": 9.100000000000001,
+      "asli": 8.92
     }
   },
   "validation": {
@@ -45,14 +45,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.816,
+        "value": 0.829,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 6
       },
       "geser_badan_maks_stud": {
-        "value": 0.562,
+        "value": 0.558,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -64,19 +64,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.22,
+        "value": 1.44,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightHand~Head": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -100,33 +98,35 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand": 0.4
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 44.6,
+        "value": 43.5,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": true,
         "per_detik": {
-          "0-1": 37.0,
-          "1-2": 63.0,
-          "2-3": 10.0,
-          "3-4": 57.0,
+          "0-1": 40.0,
+          "1-2": 57.0,
+          "2-3": 20.0,
+          "3-4": 50.0,
           "4-5": 63.0,
-          "5-6": 50.0,
-          "6-7": 30.0,
+          "5-6": 40.0,
+          "6-7": 43.0,
           "7-8": 53.0,
-          "8-9": 37.0,
+          "8-9": 23.0,
           "9-10": 7.0
         }
       }
