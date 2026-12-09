@@ -35,6 +35,9 @@ BONES = {
     "garis_pinggul": ("RightUpperLeg", "LeftUpperLeg", 24, 23),
 }
 
+MIRROR = {(11, 13): (12, 14), (13, 15): (14, 16), (23, 25): (24, 26), (25, 27): (26, 28)}
+MIRROR.update({v: k for k, v in list(MIRROR.items())})
+
 
 def rig_joints(path):
     """World joint positions (Blender axes: x right-of-character's-left?, y depth, z up) per frame."""
@@ -86,7 +89,12 @@ def measure(anim, motion):
         if loop_tail:
             ok[n - loop_tail:] = False         # the end is blended back to the start on purpose (seamless loop)
         ang = np.degrees(np.arccos(np.clip((rproj * v2).sum(1) / (np.linalg.norm(rproj, axis=1) * np.linalg.norm(v2, axis=1) + 1e-9), -1, 1)))
-        Lbone = np.median(L3(a, b))
+        # bone length: left = right (MediaPipe's 3D lengths are lopsided), never shorter than the picture shows
+        a2, b2 = MIRROR.get((a, b), (a, b))
+        okb = (vis[:, a] > 0.5) & (vis[:, b] > 0.5)
+        okb2 = (vis[:, a2] > 0.5) & (vis[:, b2] > 0.5)
+        seen = np.concatenate([(L2(a, b) * r)[okb], (L2(a2, b2) * r)[okb2]])
+        Lbone = max(0.5 * (np.median(L3(a, b)) + np.median(L3(a2, b2))), float(np.percentile(seen, 95)) if len(seen) else 0.0)
         fv = np.clip(np.linalg.norm(v2, axis=1) * r / max(Lbone, 1e-6), 0, 1)   # video: 2D/3D
         fr_ = np.linalg.norm(rproj, axis=1) / rlen                                # emote: 2D/3D
         dfs = np.abs(fv - fr_)

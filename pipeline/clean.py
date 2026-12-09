@@ -57,6 +57,8 @@ LOOP_REFINE = os.environ.get("ORNA_LOOP_REFINE", "1") == "1"
 SWAY_SPLIT = os.environ.get("ORNA_SWAY_SPLIT", "1") == "1"
 ROOTX_MAX = float(os.environ.get("ORNA_ROOTX_MAX", "0.55"))
 LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
+SYM_LEN = os.environ.get("ORNA_SYM_LEN", "1") == "1"
+SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
 LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
 
 
@@ -77,8 +79,25 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
     shx = np.stack([px[:, 11, 0], px[:, 12, 0], px[:, 23, 0], px[:, 24, 0]], 1)
     tx0, tx1 = shx.min(1), shx.max(1)
     ty0 = np.minimum(px[:, 11, 1], px[:, 12, 1]); ty1 = np.maximum(px[:, 23, 1], px[:, 24, 1])
+    # one length per bone pair (left = right): MediaPipe's 3D guess is lopsided (right thigh ~15 % short,
+    # right upper arm long) while the picture shows equal limbs. Never shorter than what the picture shows
+    # at its longest (a bone can look shorter than it is, never longer).
+    def planar_len(a, b):
+        return np.linalg.norm(px[:, b] - px[:, a], axis=-1) * m_per_px
+    pair = {(11, 13): (12, 14), (13, 15): (14, 16), (23, 25): (24, 26), (25, 27): (26, 28)}
+    pair.update({v: k for k, v in list(pair.items())})
+    blen = {}
     for a, b in LIMB_CHAINS:
-        L = np.median(L3(a, b))                                          # constant bone length
+        a2, b2 = pair[(a, b)]
+        L = np.median(L3(a, b))
+        if SYM_LEN:
+            L = 0.5 * (np.median(L3(a, b)) + np.median(L3(a2, b2)))
+            seen = np.percentile(np.concatenate([planar_len(a, b), planar_len(a2, b2)]), 95)
+            if SYM_SEEN:
+                L = max(L, float(seen))
+        blen[(a, b)] = L
+    for a, b in LIMB_CHAINS:
+        L = blen[(a, b)]                                                 # constant bone length
         d2 = px[:, b] - px[:, a]
         planar = np.stack([-d2[:, 0], -d2[:, 1]], axis=-1) * m_per_px[:, None]   # blender (x, z)
         pl = np.linalg.norm(planar, axis=-1)
