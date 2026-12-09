@@ -1,6 +1,6 @@
 {
   "settings": {
-    "orang": "kanan",
+    "orang": "terbesar",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
@@ -9,36 +9,30 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.83,
-    "end_s": 12.23,
-    "frames": 282,
+    "start_s": 3.1,
+    "end_s": 11.93,
+    "frames": 265,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.539,
-      "jarak_pose_sesudah": 0.27
+      "jarak_pose_sebelum": 0.504,
+      "jarak_pose_sesudah": 0.189
     }
   },
   "video_seconds": 15.03,
-  "tracked_ratio": 0.998,
+  "tracked_ratio": 1.0,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 3,
+  "tangan_tertutup_diisi_frame": 10,
   "kaki_terlihat": {
-    "L": 0.89,
-    "R": 0.88,
-    "naik_turun_cm": 2.6
+    "L": 0.88,
+    "R": 0.87,
+    "naik_turun_cm": 2.8
   },
   "turns_repaired": [
     {
       "start_s": 8.93,
-      "end_s": 9.7,
-      "turn_deg": -223,
-      "spin": false
-    },
-    {
-      "start_s": 11.47,
-      "end_s": 12.17,
-      "turn_deg": -202,
+      "end_s": 9.77,
+      "turn_deg": -204,
       "spin": false
     }
   ]
