@@ -6,8 +6,8 @@
 
 ## Bagian video
 
-- Diambil dari detik **5.47 – 14.63** (otomatis (bagian paling aktif))
-- Panjang emote: **9.13 detik** (275 frame, 30 fps)
+- Diambil dari detik **5.73 – 14.27** (otomatis (bagian paling aktif))
+- Panjang emote: **8.5 detik** (256 frame, 30 fps)
 - Orang yang diambil: **terbesar**
 - Orang terlacak di 100% frame video
 
@@ -15,18 +15,18 @@
 
 | Cek | Nilai | Batas | Hasil |
 |---|---|---|---|
-| Durasi (detik) | 9.13 | < 10 | ✅ |
-| Gerak tercepat (stud/frame) | 0.793 | < 1.0 | ✅ |
-| Geser badan maks (stud) | 0.33 | sekecil mungkin (< 1.0) | ✅ |
+| Durasi (detik) | 8.5 | < 10 | ✅ |
+| Gerak tercepat (stud/frame) | 0.826 | < 1.0 | ✅ |
+| Geser badan maks (stud) | 0.217 | sekecil mungkin (< 1.0) | ✅ |
 | Sambungan loop (°) | 0.0 | kecil = loop mulus | ✅ |
-| Kaki meluncur (stud/detik) | 0.22 | kecil (telapak menapak diam) | ✅ |
+| Kaki meluncur (stud/detik) | 0.23 | kecil (telapak menapak diam) | ✅ |
 | Tembus (mesh asli patung, % frame) | 0.0 | 0 (mesh asli patung: lengan/kaki masuk badan) | ✅ |
 | Tembus badan (% frame, badan blocky + manusia tinggi) | 0.0 | 0 (siku/lengan/tangan masuk badan) | ✅ |
 | Lengan/kaki terpelintir (% frame) | 0.0 | 0 (lengan/kaki berputar di porosnya) | ✅ |
 | Siku/lutut salah arah (% frame) | 0.0 | 0 (menekuk ke arah salah) | ✅ |
 | Gerak patah/kedutan (% frame) | 0.0 | 0 (berputar > 35° per frame) | ✅ |
 | Total frame bermasalah (%) | 0.0 | kecil (dicek di badan blocky + manusia tinggi) | ✅ |
-| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 6.1 | kecil (dibanding gerak di video) | ✅ |
+| Gerak beda dengan video (% frame, arah/depan-belakang lengan & kaki) | 4.1 | kecil (dibanding gerak di video) | ✅ |
 
 ## File
 
@@ -42,4 +42,4 @@
 4. **⋯ → Publikasikan di Roblox** → nyalakan **Buat Objek Animasi di Workspace** → **Tipe Animasi: Emote** → **Simpan**.
 5. Klik kanan objek **Animation** baru di Workspace → **Simpan ke Roblox** → **Item Avatar / Emote** → pastikan tanpa eror → bayar 80 Robux.
 
-_Dibuat 2026-12-09 13:24 WIB · Blender 5.2.1 LTS_
+_Dibuat 2026-12-09 17:37 WIB · Blender 5.2.1 LTS_
