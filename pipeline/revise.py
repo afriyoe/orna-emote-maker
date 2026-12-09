@@ -24,7 +24,7 @@ FPS = 30
 CONTEXT = 15          # frames solved around the window (motion context for the solver)
 FADE = 8              # frames of hand-over at each edge (inside the context)
 VARIANTS = {
-    "halus": {"ORNA_EURO_MIN": "1.2"},
+    "halus": {"ORNA_EURO_MIN": "1.5"},
     "asli": {"ORNA_EURO_MIN": "0"},
     "halus_kuat": {"ORNA_EURO_MIN": "0.8"},
     "badan_lembut": {"ORNA_EURO_MIN": "1.2", "ORNA_SPINE_DEPTH": "0.75", "ORNA_BALANCE": "0.2"},

@@ -167,7 +167,7 @@ def process(video: Path, overrides: dict, model: Path, addon: Path) -> dict:
 # Two retarget variants run side by side (smoothed arms / tracked arms); the one with fewer problem
 # frames wins (tie -> smoother). The post-solve guards react strongly to small changes, so picking the
 # better of two is more reliable than any single setting.
-VARIANTS = {"halus": {"ORNA_EURO_MIN": "1.2"}, "asli": {"ORNA_EURO_MIN": "0"}}
+VARIANTS = {"halus": {"ORNA_EURO_MIN": "1.5"}, "asli": {"ORNA_EURO_MIN": "0"}}
 
 
 def _score(v: dict) -> float:
