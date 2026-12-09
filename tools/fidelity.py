@@ -11,6 +11,7 @@ Usage: fidelity.py emote.rbxanim motion.npz [--json]"""
 from __future__ import annotations
 
 import json
+import os
 import sys
 import zlib
 from pathlib import Path
@@ -43,7 +44,7 @@ def rig_joints(path):
     """World joint positions (Blender axes: x right-of-character's-left?, y depth, z up) per frame."""
     fr = RC.load_rotations(path)
     d = json.loads(zlib.decompress(Path(path).read_bytes()))
-    J = BODIES["tall"]["J"]
+    J = BODIES[os.environ.get("FID_BODY", "tall")]["J"]
     out = []
     for i, f in enumerate(fr):
         W = {"LowerTorso": f["LowerTorso"]}

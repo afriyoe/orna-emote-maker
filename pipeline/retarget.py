@@ -938,6 +938,9 @@ class Retargeter:
 
 SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "1.0"))
 CHEST_COMP = float(os.environ.get("ORNA_CHEST_COMP", "0.5"))
+ROOT_SCALE_XY = os.environ.get("ORNA_ROOT_SCALE_XY", "1") == "1"
+STEP_LIFT = float(os.environ.get("ORNA_STEP_LIFT", "0.06"))     # x leg length, lift of a foot that travels while "standing"
+STEP_SPEED = float(os.environ.get("ORNA_STEP_SPEED", "0.012"))  # x leg length per frame = travelling
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
 LEG_DEPTH_MUL = float(os.environ.get("ORNA_LEG_DEPTH_MUL", "1.0"))
@@ -1987,6 +1990,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                              pb[f"FK_Foot.{s}"].head.copy()))
     out = [dict(p) for p in poses]
     targets = {s: [None] * nk for s in ("L", "R")}
+    moving = {s: np.zeros(nk, bool) for s in ("L", "R")}
+    steplen = {s: 0.0 for s in ("L", "R")}
     for s, j in (("L", 0), ("R", 1)):
         on = [bool(contact[min(i, len(contact) - 1), j]) for i in keys]
         # a 1-2 key gap inside a stance is a detection blink, not a step
@@ -1998,6 +2003,33 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                 if q > 0 and on[q - 1] and a < nk and a - q <= 2:
                     for r in range(q, a):
                         on[r] = True
+        # a 'standing' foot that travels along the floor (turns/spins: the video still sees it on the
+        # floor) is really a quick step: gliding it looked like ice skating. Mark those keys as steps;
+        # they get a small lift below and the stance is split around them.
+        if STEP_LIFT > 0:
+            xy = np.array([(world[s][q][2].x, world[s][q][2].y) for q in range(nk)])
+            legl = (world[s][0][1] - world[s][0][0]).length + (world[s][0][2] - world[s][0][1]).length
+            sp = np.zeros(nk)
+            if nk > 2:
+                sp[1:-1] = np.linalg.norm(xy[2:] - xy[:-2], axis=1) / 2
+                sp[0], sp[-1] = sp[1], sp[-2]
+            sp = np.convolve(np.pad(sp, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+            mov = sp > STEP_SPEED * legl * (keys[1] - keys[0] if nk > 1 else 1)
+            # keep only runs of >= 2 keys (single-key blips are tracking noise)
+            q = 0
+            while q < nk:
+                if mov[q]:
+                    e = q
+                    while e + 1 < nk and mov[e + 1]:
+                        e += 1
+                    if e - q + 1 < 2:
+                        mov[q:e + 1] = False
+                    q = e + 1
+                else:
+                    q += 1
+            moving[s] = mov & np.array(on)
+            on = [o and not m for o, m in zip(on, moving[s])]
+            steplen[s] = legl
         segs = []
         k = 0
         while k < nk:
@@ -2024,6 +2056,25 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                     u = 1.0 - dq / (EASE + 1); u = u * u * (3 - 2 * u)
                 a = world[s][q][2]
                 targets[s][q] = Vector((a.x + (mx - a.x) * u, a.y + (my - a.y) * u, a.z))
+    # lift the stepping feet: a small arc over each run of 'moving' keys (lower when both feet step
+    # at the same moment, so a spin reads as quick little steps, not a jump)
+    for s in ("L", "R"):
+        mv = moving[s]; q = 0
+        while q < nk:
+            if not mv[q]:
+                q += 1; continue
+            e = q
+            while e + 1 < nk and mv[e + 1]:
+                e += 1
+            both = float(np.mean(moving["L" if s == "R" else "R"][q:e + 1]))
+            h = STEP_LIFT * steplen[s] * (1.0 - 0.4 * both)
+            m_ = e - q + 1
+            for r in range(q, e + 1):
+                u = (r - q + 1) / (m_ + 1)
+                a = world[s][r][2]
+                base_t = targets[s][r] if targets[s][r] is not None else a
+                targets[s][r] = Vector((base_t.x, base_t.y, a.z + h * math.sin(math.pi * u)))
+            q = e + 1
     hipw = (world["R"][0][0] - world["L"][0][0]).length
     MB = _MeshBody(arm)
     LL = [x for x in ("LeftUpperLeg", "LeftLowerLeg", "LeftFoot") if x in MB.parts]
@@ -2041,7 +2092,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             continue
         # never pull the two ankles closer than the planner allows (legs would pass through each other)
         TL = targets["L"][k] or world["L"][k][2]; TR = targets["R"][k] or world["R"][k][2]
-        if Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
+        pulls = any(((targets[s][k] - world[s][k][2]).to_2d()).length > 1e-4 for s in todo)
+        if pulls and Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
             continue
         sc.frame_set(i + 1)
         for s in todo:
@@ -2246,7 +2298,10 @@ def transfer_to_rig(arm, sc, rig: Path, action_name: str):
     poses = []
     for rots, d in frames:
         _reset_pose(arm2); bpy.context.view_layer.update()
-        rt.set_abs("TORSO", rots["LowerTorso"], base + Vector((d.x, d.y, d.z * k)))
+        # body travel scales with leg length on the new rig (sideways/forward too, not only up-down):
+        # unscaled, the shorter-legged rig's hips moved further than its legs reach -> planted feet slid
+        kx = k if ROOT_SCALE_XY else 1.0
+        rt.set_abs("TORSO", rots["LowerTorso"], base + Vector((d.x * kx, d.y * kx, d.z * k)))
         for p, fk in PART2FK.items():
             rt.set_abs(fk, rots[p])
         poses.append({b: arm2.pose.bones[b].matrix_basis.copy() for b in FK})
