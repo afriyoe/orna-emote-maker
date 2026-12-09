@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-09 03:18 WIB",
+  "created": "2026-12-09 12:42 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -13,10 +13,14 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 0.0,
-    "end_s": 9.5,
-    "frames": 285,
-    "mode": "otomatis (bagian paling aktif)"
+    "start_s": 0.27,
+    "end_s": 9.03,
+    "frames": 263,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.566,
+      "jarak_pose_sesudah": 0.139
+    }
   },
   "video_seconds": 12.27,
   "tracked_ratio": 1.0,
@@ -24,7 +28,7 @@
   "lr_swaps_fixed": 0,
   "tangan_tertutup_diisi_frame": 5,
   "kaki_terlihat": {
-    "L": 1.0,
+    "L": 0.99,
     "R": 1.0,
     "naik_turun_cm": 1.1
   },
@@ -45,26 +49,26 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 3.7800000000000002,
-      "asli": 4.2
+      "halus": 3.42,
+      "asli": 3.38
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.47,
+        "value": 8.73,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.818,
+        "value": 0.811,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 3
+        "dihaluskan_otomatis": 4
       },
       "geser_badan_maks_stud": {
-        "value": 0.408,
+        "value": 0.425,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -76,19 +80,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.8,
+        "value": 1.31,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftLowerLeg~RightFoot": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -105,94 +107,53 @@
         "detail": {}
       },
       "siku_lutut_salah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (menekuk ke arah salah)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightLowerLeg": 0.4
+        }
       },
       "gerak_patah_persen": {
-        "value": 0.7,
+        "value": 0.8,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
         "detail": {
-          "RightFoot": 0.7,
-          "RightLowerLeg": 0.7,
-          "RightUpperLeg": 0.7
+          "RightFoot": 0.8,
+          "RightLowerLeg": 0.8,
+          "RightUpperLeg": 0.8
         }
       },
       "frame_bermasalah_persen": {
-        "value": 0.7,
+        "value": 1.1,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 14.4,
+        "value": 11.6,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 80.0,
-          "1-2": 3.0,
+          "0-1": 53.0,
+          "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 10.0,
-          "4-5": 13.0,
+          "4-5": 10.0,
           "5-6": 0.0,
           "6-7": 20.0,
           "7-8": 0.0,
-          "8-9": 3.0,
-          "9-10": 0.0
+          "8-9": 4.0
         }
       }
     },
     "bake": {
-      "keyframes": 285,
-      "seconds": 9.467
+      "keyframes": 263,
+      "seconds": 8.733
     },
     "blender": "5.2.1 LTS"
-  },
-  "riwayat_revisi": [
-    {
-      "detik": [
-        1.0,
-        2.0
-      ],
-      "frame": [
-        30,
-        60
-      ],
-      "dipilih": "badan_lembut",
-      "frame_bermasalah_sebelum": 0.7,
-      "frame_bermasalah_sesudah": 2.5,
-      "varian": {
-        "halus": 3.5,
-        "asli": 3.2,
-        "halus_kuat": 3.5,
-        "badan_lembut": 2.5
-      },
-      "waktu": "2026-12-09 06:25 WIB"
-    }
-  ],
-  "revisi_terakhir": {
-    "detik": [
-      1.0,
-      2.0
-    ],
-    "frame": [
-      30,
-      60
-    ],
-    "dipilih": "badan_lembut",
-    "frame_bermasalah_sebelum": 0.7,
-    "frame_bermasalah_sesudah": 2.5,
-    "varian": {
-      "halus": 3.5,
-      "asli": 3.2,
-      "halus_kuat": 3.5,
-      "badan_lembut": 2.5
-    },
-    "waktu": "2026-12-09 06:25 WIB"
   }
 }
