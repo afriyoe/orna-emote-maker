@@ -10,23 +10,23 @@
   },
   "segment": {
     "start_s": 2.7,
-    "end_s": 11.9,
-    "frames": 276,
+    "end_s": 12.1,
+    "frames": 282,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.414,
-      "jarak_pose_sesudah": 0.225
+      "jarak_pose_sebelum": 0.41,
+      "jarak_pose_sesudah": 0.243
     }
   },
   "video_seconds": 14.33,
-  "tracked_ratio": 0.94,
+  "tracked_ratio": 0.926,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 72,
+  "tangan_tertutup_diisi_frame": 70,
   "kaki_terlihat": {
     "L": 0.34,
     "R": 0.3,
-    "naik_turun_cm": 4.7
+    "naik_turun_cm": 4.3
   },
   "turns_repaired": []
 }
