@@ -9,10 +9,14 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 1.9,
-    "end_s": 11.4,
-    "frames": 285,
-    "mode": "otomatis (bagian paling aktif)"
+    "start_s": 1.7,
+    "end_s": 10.6,
+    "frames": 267,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.358,
+      "jarak_pose_sesudah": 0.212
+    }
   },
   "video_seconds": 11.4,
   "tracked_ratio": 0.982,
