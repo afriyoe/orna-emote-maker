@@ -9,16 +9,16 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 5.5,
-    "end_s": 15.0,
+    "start_s": 5.1,
+    "end_s": 14.6,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 0.996,
+  "tracked_ratio": 1.0,
   "orang_di_video": 2,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 67,
+  "tangan_tertutup_diisi_frame": 76,
   "kaki_terlihat": {
     "L": 0.22,
     "R": 0.22,
