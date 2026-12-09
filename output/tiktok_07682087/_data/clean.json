@@ -1,0 +1,28 @@
+{
+  "settings": {
+    "orang": "kanan",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 2.0,
+    "end_s": 11.5,
+    "frames": 285,
+    "mode": "otomatis (bagian paling aktif)"
+  },
+  "video_seconds": 12.2,
+  "tracked_ratio": 0.978,
+  "orang_di_video": 2,
+  "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 31,
+  "kaki_terlihat": {
+    "L": 0.98,
+    "R": 0.98,
+    "naik_turun_cm": 4.8
+  },
+  "turns_repaired": []
+}
