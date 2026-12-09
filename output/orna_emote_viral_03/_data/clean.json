@@ -9,13 +9,13 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 3.13,
-    "end_s": 12.27,
-    "frames": 274,
+    "start_s": 3.17,
+    "end_s": 12.37,
+    "frames": 276,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.42,
-      "jarak_pose_sesudah": 0.322
+      "jarak_pose_sebelum": 0.421,
+      "jarak_pose_sesudah": 0.32
     }
   },
   "video_seconds": 14.43,
