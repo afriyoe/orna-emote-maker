@@ -1,10 +1,10 @@
 {
   "name": "dance_viral_lidspamm",
   "video": "input/dance_viral_lidspamm.mp4",
-  "created": "2026-12-09 17:35 WIB",
+  "created": "2026-12-09 17:43 WIB",
   "status": "ok",
   "settings": {
-    "orang": "terbesar",
+    "orang": "kiri",
     "mulai": "auto",
     "durasi": 9.5,
     "loop": true,
@@ -13,59 +13,52 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.77,
-    "end_s": 11.87,
-    "frames": 273,
+    "start_s": 2.87,
+    "end_s": 12.2,
+    "frames": 280,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.688,
-      "jarak_pose_sesudah": 0.305
+      "jarak_pose_sebelum": 0.447,
+      "jarak_pose_sesudah": 0.255
     }
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 0.984,
+  "tracked_ratio": 0.891,
   "orang_di_video": 2,
-  "lr_swaps_fixed": 1,
-  "tangan_tertutup_diisi_frame": 12,
+  "lr_swaps_fixed": 0,
+  "tangan_tertutup_diisi_frame": 8,
   "kaki_terlihat": {
-    "L": 0.99,
-    "R": 0.99,
-    "naik_turun_cm": 3.1
+    "L": 0.95,
+    "R": 0.95,
+    "naik_turun_cm": 3.6
   },
-  "turns_repaired": [
-    {
-      "start_s": 7.83,
-      "end_s": 9.13,
-      "turn_deg": -294,
-      "spin": false
-    }
-  ],
+  "turns_repaired": [],
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 2.8200000000000003,
-      "asli": 2.43
+      "halus": 2.7800000000000002,
+      "asli": 3.0000000000000004
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.07,
+        "value": 9.3,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.826,
+        "value": 0.776,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 2
+        "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.53,
+        "value": 0.658,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -74,23 +67,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.78,
+        "value": 1.73,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 0.7,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightHand~RightUpperLeg": 0.7,
-          "RightLowerArm~UpperTorso": 0.4,
-          "RightLowerArm~LowerTorso": 0.4,
-          "LeftHand~LeftUpperLeg": 0.4,
-          "LeftLowerLeg~RightFoot": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -127,27 +114,27 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 10.4,
+        "value": 13.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 0.0,
-          "1-2": 10.0,
+          "0-1": 13.0,
+          "1-2": 0.0,
           "2-3": 0.0,
-          "3-4": 10.0,
-          "4-5": 27.0,
-          "5-6": 33.0,
-          "6-7": 7.0,
+          "3-4": 7.0,
+          "4-5": 47.0,
+          "5-6": 17.0,
+          "6-7": 17.0,
           "7-8": 0.0,
-          "8-9": 3.0,
+          "8-9": 23.0,
           "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 273,
-      "seconds": 9.067
+      "keyframes": 280,
+      "seconds": 9.3
     },
     "blender": "5.2.1 LTS"
   }
