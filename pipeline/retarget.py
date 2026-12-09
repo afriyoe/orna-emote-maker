@@ -1111,9 +1111,51 @@ def _solve(arm, W, rootx, depthf, keys, loop: bool):
         rt.cur_i = i
         rt.pose_frame([Vector(p) for p in W[i]], float(rootx[i]), float(depthf[i]), plans[k])
         poses.append({b: arm.pose.bones[b].matrix_basis.copy() for b in FK})
+    if PALM_ROLL > 0:
+        _palm_roll(poses, W, keys)
     if loop:
         _close_loop(poses, keys)
     return poses
+
+
+def _palm_roll(poses, W, keys):
+    """The hand only bent at the wrist; the palm never turned over (pronation/supination), which made
+    hands look stiff. Read the palm's roll about the forearm from the video (wrist, index and pinky
+    knuckles) and add its CHANGES around the clip's typical roll as a twist of the hand about its own
+    length (bone Y). Using changes keeps the average hand pose as before (no calibration needed)."""
+    n = len(keys)
+    if n < 6:
+        return
+    for sfx, (sh, el, wr, pk, ix) in (("L", (11, 13, 15, 17, 19)), ("R", (12, 14, 16, 18, 20))):
+        b = f"FK_Hand.{sfx}"
+        if b not in poses[0]:
+            continue
+        ang = np.zeros(n); ok = np.zeros(n, bool)
+        for k, i in enumerate(keys):
+            P = W[i]
+            ax = P[wr] - P[el]; L = np.linalg.norm(ax)
+            if L < 1e-6:
+                continue
+            ax = ax / L
+            nrm = np.cross(P[ix] - P[wr], P[pk] - P[wr])
+            ref = P[sh] - P[el]
+            nrm = nrm - ax * nrm.dot(ax); ref = ref - ax * ref.dot(ax)
+            if np.linalg.norm(nrm) < 1e-6 or np.linalg.norm(ref) < 1e-6:
+                continue
+            nrm /= np.linalg.norm(nrm); ref /= np.linalg.norm(ref)
+            ang[k] = math.atan2(np.dot(np.cross(ref, nrm), ax), np.dot(ref, nrm)); ok[k] = True
+        if ok.sum() < 0.5 * n:
+            continue
+        a = np.unwrap(np.where(ok, ang, np.interp(np.arange(n), np.flatnonzero(ok), ang[ok])))
+        d = a - np.median(a)
+        d = np.convolve(np.pad(d, 2, mode="edge"), np.ones(5) / 5, mode="valid")    # knuckle jitter
+        d = np.clip(d * PALM_ROLL, -math.radians(PALM_MAX), math.radians(PALM_MAX))
+        for k in range(n):
+            m = poses[k][b]
+            tw = Matrix.Rotation(float(d[k]), 4, "Y")
+            nm = m @ tw
+            nm.translation = m.translation
+            poses[k][b] = nm
 
 
 def _close_loop(poses, keys):
@@ -2287,6 +2329,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
 EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.5"))     # Hz: cutoff when the joint is still
 EURO_LATE = os.environ.get("ORNA_EURO_LATE", "0") == "1"
 EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "1.2"))   # how fast the cutoff opens with speed
+PALM_ROLL = float(os.environ.get("ORNA_PALM_ROLL", "0.8"))   # share of the dancer's palm turning (0 = off)
+PALM_MAX = float(os.environ.get("ORNA_PALM_MAX", "70"))
 WRIST_SPRING = float(os.environ.get("ORNA_WRIST_SPRING", "1.8"))   # Hz; 0 = old euro smoothing on hands
 WRIST_DAMP = float(os.environ.get("ORNA_WRIST_DAMP", "0.7"))      # <1: a small overshoot (follow-through)
 WRIST_MAX = float(os.environ.get("ORNA_WRIST_MAX", "25"))          # deg the spring may lag the video hand
