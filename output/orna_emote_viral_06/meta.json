@@ -1,7 +1,7 @@
 {
   "name": "orna_emote_viral_06",
   "video": "input/orna_emote_viral_06.mp4",
-  "created": "2026-12-09 17:27 WIB",
+  "created": "2026-12-09 17:35 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -14,48 +14,48 @@
   },
   "segment": {
     "start_s": 4.63,
-    "end_s": 13.67,
-    "frames": 271,
+    "end_s": 13.87,
+    "frames": 277,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.369,
-      "jarak_pose_sesudah": 0.203
+      "jarak_pose_sebelum": 0.421,
+      "jarak_pose_sesudah": 0.176
     }
   },
   "video_seconds": 15.03,
   "tracked_ratio": 0.982,
   "orang_di_video": 3,
   "lr_swaps_fixed": 0,
-  "tangan_tertutup_diisi_frame": 22,
+  "tangan_tertutup_diisi_frame": 18,
   "kaki_terlihat": {
     "L": 0.02,
     "R": 0.03,
-    "naik_turun_cm": 2.1
+    "naik_turun_cm": 2.0
   },
   "turns_repaired": [],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 1.16,
-      "asli": 0.9400000000000001
+      "halus": 0.54,
+      "asli": 0.68
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.0,
+        "value": 9.2,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.543,
+        "value": 0.6,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.405,
+        "value": 0.402,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,7 +67,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.44,
+        "value": 0.46,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -114,27 +114,27 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 5.8,
+        "value": 2.7,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 37.0,
+          "0-1": 0.0,
           "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 0.0,
-          "4-5": 7.0,
+          "4-5": 3.0,
           "5-6": 0.0,
-          "6-7": 3.0,
-          "7-8": 3.0,
-          "8-9": 0.0,
+          "6-7": 7.0,
+          "7-8": 0.0,
+          "8-9": 13.0,
           "9-10": 0.0
         }
       }
     },
     "bake": {
-      "keyframes": 271,
-      "seconds": 9.0
+      "keyframes": 277,
+      "seconds": 9.2
     },
     "blender": "5.2.1 LTS"
   }
