@@ -14,8 +14,8 @@
     "frames": 266,
     "mode": "seluruh video (lebih pendek dari durasi)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.612,
-      "jarak_pose_sesudah": 0.253
+      "jarak_pose_sebelum": 0.614,
+      "jarak_pose_sesudah": 0.251
     }
   },
   "video_seconds": 9.1,

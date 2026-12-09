@@ -1,7 +1,7 @@
 {
   "name": "trend",
   "video": "input/trend.mp4",
-  "created": "2026-12-09 17:38 WIB",
+  "created": "2026-12-09 17:47 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 266,
     "mode": "seluruh video (lebih pendek dari durasi)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.612,
-      "jarak_pose_sesudah": 0.253
+      "jarak_pose_sebelum": 0.614,
+      "jarak_pose_sesudah": 0.251
     }
   },
   "video_seconds": 9.1,
@@ -34,10 +34,10 @@
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
-      "halus": 5.88,
-      "asli": 5.5600000000000005
+      "halus": 6.660000000000001,
+      "asli": 7.2
     }
   },
   "validation": {
@@ -48,14 +48,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.83,
+        "value": 0.841,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 5
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.385,
+        "value": 0.379,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -67,17 +67,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.91,
+        "value": 0.88,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 0.8,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand~RightUpperLeg": 0.8
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -114,20 +116,20 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 27.8,
+        "value": 31.3,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
-        "warn": false,
+        "warn": true,
         "per_detik": {
           "0-1": 43.0,
           "1-2": 47.0,
           "2-3": 30.0,
           "3-4": 30.0,
-          "4-5": 7.0,
-          "5-6": 17.0,
-          "6-7": 30.0,
+          "4-5": 3.0,
+          "5-6": 33.0,
+          "6-7": 43.0,
           "7-8": 20.0,
-          "8-9": 12.0
+          "8-9": 15.0
         }
       }
     },
