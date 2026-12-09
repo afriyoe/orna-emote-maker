@@ -1,7 +1,7 @@
 {
   "name": "dance_viral_lidspamm",
   "video": "input/dance_viral_lidspamm.mp4",
-  "created": "2026-12-09 07:22 WIB",
+  "created": "2026-12-09 07:54 WIB",
   "status": "ok",
   "source_url": "https://www.tiktok.com/@lidspamm/video/7704898125239979295",
   "settings": {
@@ -14,34 +14,34 @@
     "rig": "rthro"
   },
   "segment": {
-    "start_s": 2.4,
-    "end_s": 11.9,
+    "start_s": 2.6,
+    "end_s": 12.1,
     "frames": 285,
     "mode": "otomatis (bagian paling aktif)"
   },
   "video_seconds": 15.0,
-  "tracked_ratio": 0.989,
+  "tracked_ratio": 0.982,
   "orang_di_video": 2,
-  "lr_swaps_fixed": 2,
-  "tangan_tertutup_diisi_frame": 10,
+  "lr_swaps_fixed": 1,
+  "tangan_tertutup_diisi_frame": 14,
   "kaki_terlihat": {
     "L": 0.99,
-    "R": 0.99,
+    "R": 1.0,
     "naik_turun_cm": 3.1
   },
   "turns_repaired": [
     {
-      "start_s": 7.57,
+      "start_s": 7.83,
       "end_s": 9.1,
-      "turn_deg": -336,
-      "spin": true
+      "turn_deg": -267,
+      "spin": false
     }
   ],
   "varian": {
     "dipilih": "asli",
     "skor": {
-      "halus": 8.83,
-      "asli": 8.3
+      "halus": 5.16,
+      "asli": 2.7800000000000002
     }
   },
   "validation": {
@@ -52,14 +52,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.842,
+        "value": 0.845,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 2
+        "dihaluskan_otomatis": 3
       },
       "geser_badan_maks_stud": {
-        "value": 0.496,
+        "value": 0.557,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -71,34 +71,28 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.82,
+        "value": 2.36,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
       },
       "tembus_mesh_persen": {
-        "value": 1.4,
+        "value": 0.4,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
-        "ok": true,
-        "warn": true,
-        "detail": {
-          "LeftHand~LeftUpperLeg": 1.4,
-          "RightLowerArm~UpperTorso": 0.7,
-          "RightLowerArm~LowerTorso": 0.7,
-          "RightHand~LowerTorso": 0.7,
-          "RightHand~RightUpperLeg": 0.7,
-          "RightHand~LeftUpperLeg": 0.4
-        }
-      },
-      "tembus_badan_persen": {
-        "value": 0.7,
-        "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "RightHand": 0.7,
-          "RightLowerArm": 0.7
+          "LeftLowerLeg~RightFoot": 0.4,
+          "RightHand~RightUpperLeg": 0.4,
+          "LeftHand~LeftUpperLeg": 0.4
         }
+      },
+      "tembus_badan_persen": {
+        "value": 0.0,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -115,34 +109,31 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "RightFoot": 0.4,
-          "RightUpperLeg": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.4,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 31.0,
+        "value": 12.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "per_detik": {
-          "0-1": 3.0,
-          "1-2": 40.0,
+          "0-1": 0.0,
+          "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 27.0,
-          "4-5": 40.0,
-          "5-6": 77.0,
-          "6-7": 77.0,
+          "4-5": 17.0,
+          "5-6": 27.0,
+          "6-7": 30.0,
           "7-8": 3.0,
           "8-9": 10.0,
           "9-10": 7.0
