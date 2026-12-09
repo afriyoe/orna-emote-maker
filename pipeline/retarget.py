@@ -98,6 +98,9 @@ class Retargeter:
         self.torso_len = (B["FK_UpperArm.L"].head_local.z + B["FK_UpperArm.R"].head_local.z) / 2 - \
             (B["FK_UpperLeg.L"].head_local.z + B["FK_UpperLeg.R"].head_local.z) / 2
         self.torso_z = B["TORSO"].head_local.z
+        hip_z = (B["FK_UpperLeg.L"].head_local.z + B["FK_UpperLeg.R"].head_local.z) / 2
+        self.low_len = max(B["UpTorso"].head_local.z - hip_z, 1e-3)          # hips -> waist joint
+        self.up_len = max(self.torso_len - self.low_len, 1e-3)               # waist joint -> shoulders
         from quality import hand_tips, torso_boxes
         self.tboxes = torso_boxes(arm, shrink=-0.08)      # body volume (rig torso meshes) + safety margin
         # fingertip offset from the wrist at rest (armature space), to keep the whole hand out of the body
@@ -873,7 +876,15 @@ class Retargeter:
         if HIP_ROLL < 1.0:   # partial: blend the hip line's vertical part
             hl = Vector((hl.x, hl.y, hl.z * HIP_ROLL))
         Rp = frame_x(hl, pel_up) if HIP_ROLL > 0 else frame(Rh - Lh, pel_up)
-        Rc = frame(Rs - Ls, spine_d)
+        # the pelvis only takes part of the lean (PELVIS_FOLLOW), so the hip->shoulder line of the rig
+        # leaned ~20 % less than the dancer's: tilt the chest a bit more so the whole line matches the video
+        chest_up = spine_d
+        if CHEST_COMP > 0 and spine_d.length > 1e-6:
+            s_ = spine_d.normalized(); p_ = Rp.col[2].to_3d().normalized()
+            c_ = s_ * (self.low_len + self.up_len) - p_ * self.low_len
+            if c_.length > 1e-6 and c_.normalized().dot(s_) > 0.8:
+                chest_up = s_.lerp(c_.normalized(), CHEST_COMP)
+        Rc = frame(Rs - Ls, chest_up)
         # a waist can't twist half a turn: during spins (or hips hidden at the bottom of the video) the
         # pelvis turns with the chest, keeping at most 50 deg of twist between them
         cx_, px_ = Rc.col[0].to_3d(), Rp.col[0].to_3d()
@@ -925,7 +936,8 @@ class Retargeter:
             self.prev_basis[b] = self.pb[b].matrix_basis.copy()
 
 
-SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "0.9"))
+SPINE_DEPTH = float(os.environ.get("ORNA_SPINE_DEPTH", "1.0"))
+CHEST_COMP = float(os.environ.get("ORNA_CHEST_COMP", "0.5"))
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
 LEG_DEPTH_MUL = float(os.environ.get("ORNA_LEG_DEPTH_MUL", "1.0"))
@@ -1908,6 +1920,8 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         poses = _euro_guarded(arm, sc, poses, keys, n)   # tracking jitter out first; every guard below sees it
         if loop:
             _close_loop(poses, keys)
+    if STOP == "euro":
+        _write_keys(arm, sc, poses, keys, n); return arm, sc, 0
     raw_poses = [dict(p) for p in poses]          # collision-checked solve, before speed smoothing
     karr = np.array(keys)
     MAX_IT = 24
@@ -2085,9 +2099,11 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
     return out
 
 
-EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.2"))     # Hz: cutoff when the joint is still
+EURO_MIN = float(os.environ.get("ORNA_EURO_MIN", "1.5"))     # Hz: cutoff when the joint is still
 EURO_LATE = os.environ.get("ORNA_EURO_LATE", "0") == "1"
-EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "0.6"))   # how fast the cutoff opens with speed
+EURO_BETA = float(os.environ.get("ORNA_EURO_BETA", "1.2"))   # how fast the cutoff opens with speed
+ARM_FILTER = os.environ.get("ORNA_ARM_FILTER", "euro")      # euro | sg
+SG_WIN = int(os.environ.get("ORNA_SG_WIN", "9"))
 EURO_BONES = ["UpTorso", "HEAD"] + [f"FK_{x}.{s}" for s in ("L", "R") for x in ("UpperArm", "LowerArm", "Hand")]
 
 
@@ -2125,10 +2141,17 @@ def _euro_smooth(poses, keys):
                 v = -v
             Q.append(v)
         Q = np.array(Q)
-        f = _euro_pass(Q, dt, EURO_MIN, EURO_BETA)
-        bwd = _euro_pass(Q[::-1].copy(), dt, EURO_MIN, EURO_BETA)[::-1]
+        if ARM_FILTER == "sg" and len(Q) > SG_WIN:
+            # Savitzky-Golay (local quadratic fit): removes jitter but keeps the peaks of fast accents,
+            # which the averaged forward/backward One Euro flattened (~25 % slower arms than the video)
+            from scipy.signal import savgol_filter
+            mode = "wrap" if (len(Q) > 2 * SG_WIN and np.dot(Q[0], Q[-1]) > 0.98) else "interp"
+            fb = savgol_filter(Q, SG_WIN, 2, axis=0, mode=mode)
+        else:
+            f = _euro_pass(Q, dt, EURO_MIN, EURO_BETA)
+            fb = f + _euro_pass(Q[::-1].copy(), dt, EURO_MIN, EURO_BETA)[::-1]
         for k in range(len(poses)):
-            v = f[k] + bwd[k]; v /= np.linalg.norm(v) + 1e-12
+            v = fb[k].copy(); v /= np.linalg.norm(v) + 1e-12
             loc = poses[k][b].translation
             out[k][b] = Matrix.Translation(loc) @ Quaternion(v).to_matrix().to_4x4()
     return out
