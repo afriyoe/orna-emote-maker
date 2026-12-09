@@ -14,8 +14,8 @@
     "frames": 264,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.549,
-      "jarak_pose_sesudah": 0.123
+      "jarak_pose_sebelum": 0.546,
+      "jarak_pose_sesudah": 0.121
     }
   },
   "video_seconds": 12.27,

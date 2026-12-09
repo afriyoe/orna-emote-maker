@@ -1,7 +1,7 @@
 {
   "name": "orna_viral_dance_07",
   "video": "input/orna_viral_dance_07.mp4",
-  "created": "2026-12-09 17:28 WIB",
+  "created": "2026-12-09 17:34 WIB",
   "status": "ok",
   "settings": {
     "orang": "terbesar",
@@ -18,8 +18,8 @@
     "frames": 264,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.549,
-      "jarak_pose_sesudah": 0.123
+      "jarak_pose_sebelum": 0.546,
+      "jarak_pose_sesudah": 0.121
     }
   },
   "video_seconds": 12.27,
@@ -47,9 +47,9 @@
     }
   ],
   "varian": {
-    "dipilih": "halus",
+    "dipilih": "asli",
     "skor": {
-      "halus": 2.04,
+      "halus": 4.3,
       "asli": 1.92
     }
   },
@@ -61,14 +61,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.832,
+        "value": 0.839,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 5
       },
       "geser_badan_maks_stud": {
-        "value": 0.395,
+        "value": 0.389,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -80,18 +80,18 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.15,
+        "value": 0.95,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.8,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftLowerLeg~RightFoot": 0.4
+          "LeftLowerLeg~RightFoot": 0.8
         }
       },
       "tembus_badan_persen": {
@@ -129,15 +129,15 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 9.2,
+        "value": 7.6,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 23.0,
+          "0-1": 30.0,
           "1-2": 10.0,
           "2-3": 0.0,
-          "3-4": 13.0,
+          "3-4": 10.0,
           "4-5": 0.0,
           "5-6": 0.0,
           "6-7": 10.0,
