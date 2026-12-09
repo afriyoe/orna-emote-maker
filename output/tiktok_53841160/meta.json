@@ -1,7 +1,7 @@
 {
   "name": "tiktok_53841160",
   "video": "input/tiktok_53841160.mp4",
-  "created": "2026-12-09 17:38 WIB",
+  "created": "2026-12-09 17:46 WIB",
   "status": "ok",
   "settings": {
     "orang": "tengah",
@@ -18,8 +18,8 @@
     "frames": 256,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.337,
-      "jarak_pose_sesudah": 0.246
+      "jarak_pose_sebelum": 0.339,
+      "jarak_pose_sesudah": 0.255
     }
   },
   "video_seconds": 12.33,
@@ -34,10 +34,10 @@
   },
   "turns_repaired": [],
   "varian": {
-    "dipilih": "asli",
+    "dipilih": "halus",
     "skor": {
       "halus": 1.22,
-      "asli": 0.84
+      "asli": 2.3600000000000003
     }
   },
   "validation": {
@@ -48,11 +48,11 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.805,
+        "value": 0.78,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
         "value": 0.553,
@@ -67,18 +67,18 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.43,
+        "value": 0.42,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 1.2,
+        "value": 0.8,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
-        "warn": true,
+        "warn": false,
         "detail": {
-          "RightHand~Head": 1.2
+          "RightHand~Head": 0.8
         }
       },
       "tembus_badan_persen": {
@@ -116,7 +116,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 1.2,
+        "value": 4.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -125,8 +125,8 @@
           "1-2": 0.0,
           "2-3": 0.0,
           "3-4": 0.0,
-          "4-5": 7.0,
-          "5-6": 3.0,
+          "4-5": 27.0,
+          "5-6": 7.0,
           "6-7": 0.0,
           "7-8": 0.0,
           "8-9": 0.0
