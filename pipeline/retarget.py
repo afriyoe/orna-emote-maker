@@ -941,7 +941,11 @@ CHEST_COMP = float(os.environ.get("ORNA_CHEST_COMP", "0.5"))
 ROOT_SCALE_XY = os.environ.get("ORNA_ROOT_SCALE_XY", "1") == "1"
 FOOT_PIC = float(os.environ.get("ORNA_FOOT_PIC", "1.0"))        # pull ankles onto the video foot position (picture x)
 FOOT_PIC_MAX = float(os.environ.get("ORNA_FOOT_PIC_MAX", "0.2"))  # x leg length
-STEP_LIFT = float(os.environ.get("ORNA_STEP_LIFT", "0.06"))     # x leg length, lift of a foot that travels while "standing"
+TURN_STEP = float(os.environ.get("ORNA_TURN_STEP", "75"))    # degrees of body turn per step (0 = off)
+TURN_RATE = float(os.environ.get("ORNA_TURN_RATE", "3.0"))   # deg/frame of hip-line turn that counts as turning
+TURN_LIFT = float(os.environ.get("ORNA_TURN_LIFT", "0.15"))  # x leg length, lift of a turn step
+TURN_MIN = float(os.environ.get("ORNA_TURN_MIN", "150"))     # only real turns (deg) get steps, not small twists
+STEP_LIFT = float(os.environ.get("ORNA_STEP_LIFT", "0.08"))     # x leg length, lift of a foot that travels while "standing"
 STEP_SPEED = float(os.environ.get("ORNA_STEP_SPEED", "0.012"))  # x leg length per frame = travelling
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
@@ -2019,6 +2023,65 @@ def _picture_ankles(world, keys, ank):
     return True
 
 
+def _turn_steps(world, keys, contact, ank):
+    """Where the body turns (hip line yaw keeps changing) while the video has a foot on the floor, split
+    the turn into ~TURN_STEP degree chunks; in each chunk one foot is the planted pivot and the other
+    takes a lifted step, alternating. Returns per-foot arrays: 1 = stance, 0 = step, -1 = untouched."""
+    nk = len(keys)
+    if nk < 8:
+        return {"L": None, "R": None}
+    hv = np.array([(world["R"][q][0] - world["L"][q][0]).to_2d()[:] for q in range(nk)])
+    yaw = np.degrees(np.unwrap(np.arctan2(hv[:, 1], hv[:, 0])))
+    dk = np.diff(np.array(keys, float)); dk[dk == 0] = 1
+    rate = np.zeros(nk); rate[1:] = np.diff(yaw) / dk
+    rate = np.convolve(np.pad(rate, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+    turning = np.abs(rate) > TURN_RATE
+    out = {"L": -np.ones(nk, int), "R": -np.ones(nk, int)}
+    q = 0
+    any_ = False
+    while q < nk:
+        if not turning[q]:
+            q += 1; continue
+        e = q
+        while e + 1 < nk and turning[e + 1] and np.sign(rate[e + 1]) == np.sign(rate[q]):
+            e += 1
+        total = abs(yaw[e] - yaw[q])
+        if e - q + 1 >= 4 and total >= TURN_MIN:
+            nch = max(1, int(round(total / TURN_STEP)))
+            bounds = [q + int(round(c * (e - q + 1) / nch)) for c in range(nch + 1)]
+            # first stepping foot: the one that travels more over the first chunk
+            c0, c1 = bounds[0], max(bounds[1] - 1, bounds[0])
+            tl = (ank["L"][c1] - ank["L"][c0]).length; tr = (ank["R"][c1] - ank["R"][c0]).length
+            first = "L" if tl >= tr else "R"
+            for c in range(nch):
+                a_, b_ = bounds[c], bounds[c + 1]
+                if b_ <= a_:
+                    continue
+                fr_ = [keys[r] for r in range(a_, b_)]
+                down = np.array([contact[min(i, len(contact) - 1)] for i in fr_])
+                if not down.any():
+                    continue                       # airborne: leave it to the video
+                Iv = _MOTION_I.get("I")
+                if Iv is not None:
+                    ii = [min(i, len(Iv) - 1) for i in fr_]
+                    seen = (Iv[ii, 27, 3] > 0.6) & (Iv[ii, 28, 3] > 0.6) & (Iv[ii, 27, 1] < 0.95) & (Iv[ii, 28, 1] < 0.95)
+                    if seen.mean() > 0.6:
+                        continue                   # the video shows the feet: follow its footwork instead
+                stepper = first if c % 2 == 0 else ("R" if first == "L" else "L")
+                pivot = "R" if stepper == "L" else "L"
+                out[stepper][a_:b_] = 0; out[pivot][a_:b_] = 1
+                # the stepper lands at the end of its chunk: last key planted
+                out[stepper][b_ - 1] = 1
+                any_ = True
+        q = e + 1
+    if os.environ.get("ORNA_DEBUG_TURN"):
+        print("TURN yaw", [round(float(x)) for x in yaw[::2]], file=sys.stderr)
+        print("TURN rate", [round(float(x), 1) for x in rate[::2]], file=sys.stderr)
+        print("TURN L", "".join("x" if v < 0 else str(v) for v in out["L"]), file=sys.stderr)
+        print("TURN R", "".join("x" if v < 0 else str(v) for v in out["R"]), file=sys.stderr)
+    return out if any_ else {"L": None, "R": None}
+
+
 def _foot_lock(arm, sc, poses, keys, n, loop):
     """Final footplant cleanup (Kovar et al., 'Footskate Cleanup for Motion Capture Editing'): every
     stretch where the video shows a foot on the floor keeps that ankle at ONE spot (the mean of the
@@ -2044,6 +2107,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
     picfix = _picture_ankles(world, keys, ank) if FOOT_PIC > 0 else False
     moving = {s: np.zeros(nk, bool) for s in ("L", "R")}
     steplen = {s: 0.0 for s in ("L", "R")}
+    sched = _turn_steps(world, keys, contact, ank) if TURN_STEP > 0 else {"L": None, "R": None}
     for s, j in (("L", 0), ("R", 1)):
         on = [bool(contact[min(i, len(contact) - 1), j]) for i in keys]
         # a 1-2 key gap inside a stance is a detection blink, not a step
@@ -2082,6 +2146,15 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             moving[s] = mov & np.array(on)
             on = [o and not m for o, m in zip(on, moving[s])]
             steplen[s] = legl
+        if sched[s] is not None:
+            # body turning: alternate pivot foot (planted) and stepping foot (lifted), like a dancer turns
+            for q in range(nk):
+                if sched[s][q] == 1:
+                    on[q] = True; moving[s][q] = False
+                elif sched[s][q] == 0:
+                    on[q] = False; moving[s][q] = True
+            if not steplen[s]:
+                steplen[s] = (world[s][0][1] - world[s][0][0]).length + (world[s][0][2] - world[s][0][1]).length
         segs = []
         k = 0
         while k < nk:
@@ -2120,6 +2193,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                 e += 1
             both = float(np.mean(moving["L" if s == "R" else "R"][q:e + 1]))
             h = STEP_LIFT * steplen[s] * (1.0 - 0.4 * both)
+            if sched[s] is not None and (sched[s][q:e + 1] == 0).any():
+                h = max(h, TURN_LIFT * steplen[s])          # turn steps: a clear, visible step
             m_ = e - q + 1
             for r in range(q, e + 1):
                 u = (r - q + 1) / (m_ + 1)

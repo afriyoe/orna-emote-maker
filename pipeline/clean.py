@@ -58,6 +58,8 @@ SWAY_SPLIT = os.environ.get("ORNA_SWAY_SPLIT", "1") == "1"
 ROOTX_MAX = float(os.environ.get("ORNA_ROOTX_MAX", "0.55"))
 LEG_SIGN_PRIOR = os.environ.get("ORNA_LEG_SIGN", "1") == "1"
 SYM_LEN = os.environ.get("ORNA_SYM_LEN", "1") == "1"
+DEPTH_MIRROR = os.environ.get("ORNA_DEPTH_MIRROR", "1") == "1"
+FLIP_ISLANDS = os.environ.get("ORNA_FLIP_ISLANDS", "1") == "1"
 SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
 SYM_SEEN_ARMS = os.environ.get("ORNA_SYM_SEEN_ARMS", "1") == "1"
 SYM_ARMS = os.environ.get("ORNA_SYM_ARMS", "1") == "1"
@@ -303,6 +305,53 @@ def fix_flips(W: np.ndarray, I: np.ndarray) -> int:
     return flips
 
 
+def fix_depth_mirror(W: np.ndarray, I: np.ndarray) -> int:
+    """The 3D tracker sometimes reverses front/back depth for a few frames while the picture clearly shows
+    the dancer facing the camera (or clearly showing her back). Read as yaw, that is a fake full spin.
+    A real turn has to pass through a side view, where shoulders and hips look narrow in the picture;
+    so wherever the picture shows a WIDE body, its left/right order decides front vs back, and a 3D body
+    that faces the other way is mirrored in depth (the picture itself does not change)."""
+    if not DEPTH_MIRROR or len(W) < 10:
+        return 0
+    vis = np.minimum.reduce([I[:, k, 3] for k in (11, 12, 23, 24)]) > 0.5
+    asp = 1.0
+    sx = (I[:, 12, 0] - I[:, 11, 0]) + (I[:, 24, 0] - I[:, 23, 0])          # picture: right - left
+    tor = np.hypot(((I[:, 11, 0] + I[:, 12, 0]) - (I[:, 23, 0] + I[:, 24, 0])) / 2,
+                   ((I[:, 11, 1] + I[:, 12, 1]) - (I[:, 23, 1] + I[:, 24, 1])) / 2 * asp) + 1e-6
+    wr = np.abs(sx) / tor
+    if not vis.any():
+        return 0
+    ref = np.percentile(wr[vis], 90)
+    wide = vis & (wr > 0.6 * ref)
+    v3 = (W[:, 24] - W[:, 23]) + (W[:, 12] - W[:, 11])
+    face3 = np.cross(np.array([0.0, 0.0, 1.0]), v3)[:, 1]                   # +: faces one way in depth
+    s2 = -np.sign(sx)                                                        # +: picture says 'front'
+    agree = np.sign(face3) * s2
+    if (wide & (agree != 0)).sum() < 5:
+        return 0
+    # which 3D sign means 'front' for this rig/camera: the majority over wide frames
+    conv = 1.0 if np.mean(agree[wide] > 0) >= 0.5 else -1.0
+    bad = wide & (agree * conv < 0) & (np.abs(face3) > 0.15 * np.linalg.norm(v3[:, :2], axis=1))
+    # isolated long stretches of 'bad' are more likely a real back view the majority got wrong: only fix
+    # runs shorter than 1.5 s
+    fixed = 0
+    i = 0
+    n = len(W)
+    while i < n:
+        if not bad[i]:
+            i += 1; continue
+        j = i
+        while j + 1 < n and (bad[j + 1] or (j + 3 < n and bad[j + 2:j + 4].any())):
+            j += 1
+        if j - i + 1 <= int(1.5 * FPS):
+            for k in range(i, j + 1):
+                hy = (W[k, 23, 1] + W[k, 24, 1]) / 2
+                W[k, :, 1] = 2 * hy - W[k, :, 1]
+                fixed += 1
+        i = j + 1
+    return fixed
+
+
 def yaw_of(P):
     v = P[..., 24, :] - P[..., 23, :]
     return np.arctan2(v[..., 1], v[..., 0])
@@ -312,6 +361,33 @@ def rotz(P, a):
     c, s = np.cos(a), np.sin(a)
     R = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
     return P @ R.T
+
+
+def flip_islands(raw: np.ndarray, max_len: int = 15) -> np.ndarray:
+    """Short runs (< 0.5 s) where the body reads about half a turn away from the frames on BOTH sides,
+    which agree with each other: a momentary back-to-front misreading, not a turn. A real 360 spin in
+    a few frames is impossible; unwrapped as-is, these islands became full fake spins."""
+    n = len(raw)
+    isl = np.zeros(n, bool)
+    i = 1
+    while i < n:
+        if abs(wrap(raw[i] - raw[i - 1])) < np.radians(60):
+            i += 1; continue
+        a = i - 1
+        end = None
+        for j in range(i + 1, min(n, i + max_len + 1)):
+            if abs(wrap(raw[j] - raw[a])) < np.radians(50):
+                end = j; break
+        if end is None:
+            i += 1; continue
+        mid = raw[i:end]
+        off = np.abs(wrap(mid - raw[a]))
+        if (off > np.radians(90)).mean() >= 0.5:
+            isl[i:end] = True
+            i = end
+        else:
+            i += 1
+    return isl
 
 
 def unwrap_yaw(W: np.ndarray, step_tol_deg: float = 35.0):
@@ -326,6 +402,8 @@ def unwrap_yaw(W: np.ndarray, step_tol_deg: float = 35.0):
     raw = yaw_of(W)
     hipw = np.linalg.norm((W[:, 24] - W[:, 23])[:, :2], axis=1)
     ok_frame = hipw > 0.05
+    if FLIP_ISLANDS:
+        ok_frame &= ~flip_islands(raw)
     steps = np.zeros(n)
     steps[1:] = wrap(np.diff(raw))
     trusted = np.zeros(n, bool)
@@ -485,6 +563,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "1.0")))
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
+    mirrored = fix_depth_mirror(W, I)
     turns = repair_turns(W, depthf, st.kedalaman)
 
     c0, c1, mode = choose_segment(W, st.mulai, st.durasi)
@@ -540,6 +619,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         "tracked_ratio": round(float(valid.mean()), 3),
         "orang_di_video": int(d["people"]) if "people" in d else None,
         "lr_swaps_fixed": flips,
+        "depan_belakang_dibalik_frame": mirrored,
         "tangan_tertutup_diisi_frame": hidden_fixed,
         "kaki_terlihat": legs_seen,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],
