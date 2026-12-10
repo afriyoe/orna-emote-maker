@@ -970,10 +970,14 @@ ANKLE_UP_PLANTED = float(os.environ.get("ORNA_ANKLE_UP_PLANTED", "45"))
 CONTACT_MIN = int(os.environ.get("ORNA_CONTACT_MIN", "3"))
 STEP_MIN_KEYS = int(os.environ.get("ORNA_STEP_MIN_KEYS", "4"))
 TW_BEND_GATE = os.environ.get("ORNA_TW_BEND_GATE", "0") == "1"
+SOFT_SPIN_LIMBS = os.environ.get("ORNA_SOFT_SPIN_LIMBS", "0") == "1"
 LOCK_CAP = float(os.environ.get("ORNA_LOCK_CAP", "0.12"))
 CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.3"))
 CROUCH_SOFT = float(os.environ.get("ORNA_CROUCH_SOFT", "0.5"))
 SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
+_SOFT_TORSO = {"TORSO", "UpTorso", "LowTorso", "HEAD", "FK_LowerTorso", "FK_UpperTorso", "LowerTorso", "UpperTorso", "HumanoidRootPart", "Root", "root", "FK_Root", "FK_HumanoidRootPart", "FK_Head", "Head"}
+SOFT_TORSO_SPLIT = os.environ.get("ORNA_SOFT_TORSO_SPLIT", "1") == "1"
+SOFT_TORSO_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_TORSO_DIFF", "45")))
 SOFT_MAX_DIFF = math.radians(float(os.environ.get("ORNA_SOFT_MAX_DIFF", "181")))
 SOFT_NEAR = float(os.environ.get("ORNA_SOFT_NEAR", "0.6"))
 ARM_DEPTH_SCALE = float(os.environ.get("ORNA_ARM_DEPTH_SCALE", "1.82"))
@@ -1865,6 +1869,26 @@ def _soften_poses(poses, centers, radius: int, width: int, bones=None):
                     q = q0
                 acc += np.array(q[:]); loc += poses[j][b].translation
             qa = Quaternion(acc / (np.linalg.norm(acc) + 1e-12)); loc /= len(js)
+            if b in _SOFT_TORSO and SOFT_TORSO_SPLIT:
+                # the body itself in a fast spin: averaging rotations spread round the circle gives a
+                # nonsense axis and the dancer fell over (108 deg tilt). Split each rotation into the turn
+                # about the bone's own axis (unwrapped angle, averaged) and the small remaining tilt.
+                def split(qq):
+                    tw = math.atan2(qq.y, qq.w) * 2.0
+                    tq = Quaternion((math.cos(tw / 2), 0.0, math.sin(tw / 2), 0.0))
+                    return tw, qq @ tq.inverted()
+                tw0, _sw0 = split(q0)
+                tws = []; sacc = np.zeros(4)
+                for j in js:
+                    qj = poses[j][b].to_quaternion()
+                    twj, swj = split(qj)
+                    twj = tw0 + ((twj - tw0 + math.pi) % (2 * math.pi) - math.pi)
+                    tws.append(twj)
+                    if swj.dot(Quaternion()) < 0:
+                        swj = -swj
+                    sacc += np.array(swj[:])
+                swa = Quaternion(sacc / (np.linalg.norm(sacc) + 1e-12)); twa = float(np.mean(tws))
+                qa = swa @ Quaternion((math.cos(twa / 2), 0.0, math.sin(twa / 2), 0.0))
             qm = q0.slerp(qa, float(mask[k]))
             lm = poses[k][b].translation.lerp(loc, float(mask[k]))
             out[k][b] = Matrix.Translation(lm) @ qm.to_matrix().to_4x4()
@@ -2040,8 +2064,20 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
                 kb[kk] = None if bs is None else (kb.get(kk) or set()) | bs
         # small windows first on the whole body (as before); once the windows grow, only the chains that
         # are too fast (big windows over swinging arms twisted them)
-        poses = _soften_poses(poses, sorted(kb), radius=2 + it // 3, width=1 + it // 4,
-                              bones=None if it < SOFT_ALL_ITERS else kb)
+        bones_arg = None if it < SOFT_ALL_ITERS else kb
+        spn_s = _MOTION_I.get("spin")
+        if spn_s is not None and SOFT_SPIN_LIMBS:
+            # inside a turn never smooth the body's own rotation (it made fast spins lag the video and
+            # the whole dancer faced the wrong way): only the limbs that move too fast
+            limbs = set().union(*_CHAIN.values())
+            bones_arg = {}
+            for kk, v in kb.items():
+                in_sp = bool(spn_s[min(keys[kk], len(spn_s) - 1)])
+                if in_sp:
+                    bones_arg[kk] = (v if v is not None else limbs) & limbs if v is not None else limbs
+                else:
+                    bones_arg[kk] = None if it < SOFT_ALL_ITERS else v
+        poses = _soften_poses(poses, sorted(kb), radius=2 + it // 3, width=1 + it // 4, bones=bones_arg)
         if loop:
             _close_loop(poses, keys)
     if EURO_LATE:

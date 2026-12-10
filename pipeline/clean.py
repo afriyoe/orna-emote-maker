@@ -93,6 +93,8 @@ SPIN_STYLE = os.environ.get("ORNA_SPIN_STYLE", "paddle")
 SPIN_PADDLE_GAP = float(os.environ.get("ORNA_SPIN_PADDLE_GAP", "0.30"))
 SPIN_PADDLE_LIFT = float(os.environ.get("ORNA_SPIN_PADDLE_LIFT", "0.05"))
 SPIN_FLOOR_FIX = os.environ.get("ORNA_SPIN_FLOOR_FIX", "1") == "1"
+SPIN_KEEP_VIDEO = os.environ.get("ORNA_SPIN_KEEP_VIDEO", "1") == "1"
+SPIN_KEEP_MIN_S = float(os.environ.get("ORNA_SPIN_KEEP_MIN_S", "1.5"))
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -778,10 +780,31 @@ def repair_turns(W: np.ndarray, depthf: np.ndarray, base_depth: float) -> list[d
             continue
         a = int(round(t["start_s"] * FPS)); b = min(len(W) - 1, int(round(t["end_s"] * FPS)))
         L0, L1 = rotz(W[a], -Uf[a]), rotz(W[b], -Uf[b])
+        # keep what the dancer does during the spin wherever the frame reads well (a fouette's whipping
+        # leg, the arms): only unreadable frames (left/right swapped, limbs collapsed, facing unknown)
+        # get the in-between pose. Rebuilding every spin frame wiped out 4 s of turning choreography.
+        Lv = {i: rotz(W[i], -Uf[i]) for i in range(a + 1, b)}
+        med = {}
+        for (p1, p2) in ((23, 25), (25, 27), (24, 26), (26, 28), (11, 13), (12, 14), (13, 15), (14, 16)):
+            med[(p1, p2)] = float(np.median([np.linalg.norm(Lv[i][p2] - Lv[i][p1]) for i in Lv])) if Lv else 1.0
+        wv = np.zeros(b - a + 1)
+        for i in Lv:
+            Lc = Lv[i]
+            # only long spin sequences: in a short fast spin the 'readable' frames are mostly blur
+            ok = bool(good[i]) if (SPIN_KEEP_VIDEO and (b - a) / FPS >= SPIN_KEEP_MIN_S) else False
+            ok = ok and (Lc[24, 0] - Lc[23, 0]) * (Lc[12, 0] - Lc[11, 0]) > 0      # hips & shoulders agree
+            for k_, m_ in med.items():
+                ln = np.linalg.norm(Lc[k_[1]] - Lc[k_[0]])
+                ok = ok and (0.6 * m_ < ln < 1.5 * m_)
+            wv[i - a] = 1.0 if ok else 0.0
+        if len(wv) > 5:
+            wv = np.convolve(np.pad(wv, 2, mode="edge"), np.ones(5) / 5, mode="valid")
         for i in range(a + 1, b):
             u = (i - a) / (b - a); u = u * u * (3 - 2 * u)
             Li = L0 * (1 - u) + L1 * u
-            W[i] = rotz(Li, Uf[i])
+            w_ = wv[i - a]
+            W[i] = rotz(Lv[i] * w_ + Li * (1 - w_), Uf[i])
+        t["video_dipakai_persen"] = int(round(100 * float(np.mean(wv[1:-1])) if len(wv) > 2 else 0))
     return merged
 
 
@@ -975,7 +998,12 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
             up = np.array([hip[0] + sup_side * 0.25, hip[1] + 0.10 * leg, floor + SPIN_PASSE * leg])
             foot = base * (1 - passe) + up * passe
             kfwd = np.array([math.copysign(SPIN_TURNOUT, side) * passe, 1.0, 0.0])
-            if SPIN_STYLE == "paddle" and kind == "turn":
+            # a leg the video shows clearly raised (kick, passe, fouette whip) is the dance itself: copy it
+            vid_floor = min(L[27, 2], L[28, 2])
+            vid_lift = (L[an, 2] - vid_floor) / max(leg, 1e-6)
+            raised = float(np.clip((vid_lift - 0.12) / 0.10, 0, 1)) * (1.0 if keep > 0 else 0.0)
+            paddle_on = SPIN_STYLE == "paddle" and kind == "turn" and raised < 1.0
+            if paddle_on:
                 # paddle turn (how most people turn on the spot): the free foot stays close beside the
                 # pivot foot, on the side it belongs to, and taps the floor in small steps as the body
                 # goes round - no leg swinging behind, no crossing
@@ -1009,16 +1037,17 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
         else:
             P[to] = ank + np.array([0.0, fl * 0.7, -0.06 * leg * (0.3 + passe)])
             P[he] = ank + np.array([0.0, -hl * 0.6, 0.0])
-            if SPIN_STYLE == "paddle" and kind == "turn":
+            if paddle_on and raised <= 0:
                 # paddle: the heel comes up, the ball of the foot stays on (or just above) the floor
                 h_up = max(0.0, P[an, 2] - floor)
                 P[to] = ank + np.array([0.0, fl * 0.75, -max(h_up - 0.01 * leg, 0.0) - 0.02 * leg])
                 P[he] = ank + np.array([0.0, -hl * 0.6, -0.02 * leg])
-            if keep > 0 and not (SPIN_STYLE == "paddle" and kind == "turn"):
+            kv = keep if not paddle_on else keep * raised
+            if kv > 0:
                 # copy the video's free leg (relative to its hip), keeping the new hip position
                 for idx in (kn, an, he, to):
                     vid = P[hp] + (L[idx] - L[hp])
-                    P[idx] = P[idx] * (1 - keep) + vid * keep
+                    P[idx] = P[idx] * (1 - kv) + vid * kv
                 # ...but while the body turns, the free foot travels around the pivot: it must be off the
                 # floor (a dragged foot slid around), so it gets at least a small lift
                 # the free leg must not pass through the pivot leg (the copied video legs stand close
