@@ -88,6 +88,7 @@ SPIN_LAND_STEP = float(os.environ.get("ORNA_SPIN_LAND_STEP", "0.12"))
 SPIN_LEG_GAP = float(os.environ.get("ORNA_SPIN_LEG_GAP", "0.28"))
 SPIN_CATCH_PER_M = float(os.environ.get("ORNA_SPIN_CATCH_PER_M", "0"))
 SPIN_HOLD_MAX = float(os.environ.get("ORNA_SPIN_HOLD_MAX", "0.15"))
+DEPTH_HYST = int(os.environ.get("ORNA_DEPTH_HYST", "5"))
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -177,6 +178,20 @@ def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: flo
         if a in (23, 24, 25, 26) and LEG_SIGN_PRIOR:
             keep = np.maximum(keep, 0.9 * depth_keep)     # the sign is anatomical, so the amount can stay
         dep = np.sqrt(np.maximum(L * L - pl * pl, 0.0)) * keep
+        if DEPTH_HYST > 1 and n > 2 * DEPTH_HYST:
+            # front/back flips that last only a few frames are MediaPipe flicker (the picture didn't
+            # change): the limb swung 15-35 deg toward/away from the camera and back
+            sg = sign.copy(); i0 = 0
+            while i0 < n:
+                e0 = i0
+                while e0 + 1 < n and sg[e0 + 1] == sg[i0]:
+                    e0 += 1
+                if e0 - i0 + 1 < DEPTH_HYST and i0 > 0 and dep[i0:e0 + 1].max() > 0.3 * L:
+                    sign[i0:e0 + 1] = sign[i0 - 1]
+                i0 = e0 + 1
+            sd = sign * dep
+            sd = np.convolve(np.pad(sd, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+            sign = np.where(sd >= 0, 1.0, -1.0); dep = np.abs(sd)
         vec = np.stack([planar[:, 0], sign * dep, planar[:, 1]], axis=-1)
         vec *= (L / np.maximum(np.linalg.norm(vec, axis=-1), 1e-9))[:, None]
         delta = W[:, a] + vec - W[:, b]
