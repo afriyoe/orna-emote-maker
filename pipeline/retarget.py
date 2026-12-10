@@ -569,9 +569,10 @@ class Retargeter:
         pitch -= self.pitch0.get(s, 0.0)
         target = max(math.radians(-8), min(math.radians(50), pitch * 0.8))     # toes down = +
         vc = getattr(self, "contact", None)
-        if vc is not None and getattr(self, "cur_i", None) is not None and self.cur_i < len(vc) \
-                and vc[self.cur_i, 0 if s == "L" else 1]:
-            target = 0.0          # standing on the floor: sole flat (the ankle limit still lifts the heel)
+        planted = vc is not None and getattr(self, "cur_i", None) is not None and self.cur_i < len(vc) \
+            and bool(vc[self.cur_i, 0 if s == "L" else 1])
+        if planted:
+            target = 0.0          # standing on the floor: sole flat
         a = Rs @ Vector((0, 1, 0)); b = Rs @ Vector((0, 0, 1))
         # toe direction t(phi) = cos(phi) a + sin(phi) b ; want t.z = -sin(target)
         want = -math.sin(target)
@@ -584,7 +585,10 @@ class Retargeter:
             phi = (phi + math.pi) % (2 * math.pi) - math.pi
         else:
             phi = 0.0
-        phi = max(math.radians(-50), min(math.radians(25), phi))
+        # a planted foot stays flat even with the knee far forward (crouch / plie): a 25 deg ankle stopped
+        # it and both feet stood on tiptoe for half the dance
+        up_lim = math.radians(ANKLE_UP_PLANTED if planted else 25)
+        phi = max(math.radians(-50), min(up_lim, phi))
         if s in self.prev_phi:
             phi = self.prev_phi[s] + (phi - self.prev_phi[s]) * 0.6
         self.prev_phi[s] = phi
@@ -959,6 +963,9 @@ CONTACT_STILL = float(os.environ.get("ORNA_CONTACT_STILL", "0.025"))
 ARM_TW_STEP = float(os.environ.get("ORNA_ARM_TW_STEP", "60"))
 STEP_ARC = float(os.environ.get("ORNA_STEP_ARC", "0.5"))
 CONTACT_MOVE = float(os.environ.get("ORNA_CONTACT_MOVE", "0.1"))
+ANKLE_UP_PLANTED = float(os.environ.get("ORNA_ANKLE_UP_PLANTED", "45"))
+CONTACT_MIN = int(os.environ.get("ORNA_CONTACT_MIN", "3"))
+STEP_MIN_KEYS = int(os.environ.get("ORNA_STEP_MIN_KEYS", "4"))
 LOCK_CAP = float(os.environ.get("ORNA_LOCK_CAP", "0.12"))
 CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.3"))
 CROUCH_SOFT = float(os.environ.get("ORNA_CROUCH_SOFT", "0.5"))
@@ -1110,7 +1117,8 @@ def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
             if spin is not None and len(spin) == n:
                 vis = np.where(spin[:, None], 0.0, vis)   # spins: the rebuilt steps decide, not the blur
             c = np.where(vis > 0.5, c2, c)           # trust the picture where the feet are visible
-    # remove flicker: a contact/lift must last at least 3 frames
+    # remove flicker: a contact/lift must last at least CONTACT_MIN frames (a 3-6 frame gap became a
+    # 2-3 key 'step' arc: the knee snapped up 30-40 deg and back)
     out = c.copy()
     for j in (0, 1):
         x = c[:, j].astype(int); i = 0
@@ -1118,7 +1126,7 @@ def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
             e = i
             while e < n and x[e] == x[i]:
                 e += 1
-            if e - i < 3 and i > 0:
+            if e - i < CONTACT_MIN and i > 0:
                 out[i:e, j] = out[i - 1, j]
             i = e
     return out
@@ -2312,6 +2320,12 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                 e = q
                 while e + 1 < nk and not onv[e + 1]:
                     e += 1
+                q0, e0 = q, e
+                # a quick step still needs a few keys to read as a step (a 1-2 key arc snapped the knee):
+                # borrow the neighbouring standing keys
+                while e - q + 1 < STEP_MIN_KEYS and (q > 0 or e < nk - 1):
+                    if q > 0: q -= 1
+                    if e - q + 1 < STEP_MIN_KEYS and e < nk - 1: e += 1
                 a0 = targets[s][max(q - 1, 0)] or ank[s][max(q - 1, 0)]
                 a1 = targets[s][min(e + 1, nk - 1)] or ank[s][min(e + 1, nk - 1)]
                 trav = Vector((a1.x - a0.x, a1.y - a0.y, 0)).length
@@ -2320,11 +2334,21 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                     m_ = e - q + 1
                     for r in range(q, e + 1):
                         u = (r - q + 1) / (m_ + 1)
-                        want = zf + h * math.sin(math.pi * u)
                         base_t = targets[s][r] if targets[s][r] is not None else ank[s][r]
-                        if base_t.z < want:
-                            targets[s][r] = Vector((base_t.x, base_t.y, want))
-                q = e + 1
+                        if e0 - q0 + 1 < STEP_MIN_KEYS:
+                            # short step: the foot travels evenly from where it stood to where it lands,
+                            # lifted in an arc above the line between the two footholds
+                            us = u * u * (3 - 2 * u)
+                            bx = a0.x + (a1.x - a0.x) * us; by = a0.y + (a1.y - a0.y) * us
+                            bz = a0.z + (a1.z - a0.z) * us
+                            z = max(bz + h * math.sin(math.pi * u), base_t.z if q0 <= r <= e0 else bz)
+                        else:
+                            want = zf + h * math.sin(math.pi * u)
+                            if base_t.z >= want:
+                                continue              # already clears the floor: leave the leg alone
+                            bx, by, z = base_t.x, base_t.y, want
+                        targets[s][r] = Vector((bx, by, z))
+                q = max(e, e0) + 1
     hipw = (world["R"][0][0] - world["L"][0][0]).length
     if os.environ.get("ORNA_DEBUG_LOCK"):
         np.savez(os.environ["ORNA_DEBUG_LOCK"], keys=np.array(keys), contact=np.array(contact),
