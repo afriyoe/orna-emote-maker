@@ -715,7 +715,10 @@ class Retargeter:
         tw_raw = tw
         tw = max(-lim, min(lim, tw))
         if ptw is not None:                       # and never more than 25 deg of twist change per key
-            step = math.radians(max(40, ARM_TW_STEP) if abs(ptw) > lim else ARM_TW_STEP)   # unwind faster beyond the limit
+            # fast twists only when the elbow is clearly bent (its plane is well defined); a nearly straight
+            # or hidden elbow has a wobbly plane and flicked 30+ deg per frame
+            fast = ARM_TW_STEP if (bend > math.radians(35) or not TW_BEND_GATE) else 25.0
+            step = math.radians(max(40, fast) if abs(ptw) > lim else fast)   # unwind faster beyond the limit
             if key.startswith("leg"):
                 step = math.radians(70)        # the knee's direction follows the leg's geometry
             tw = ptw + max(-step, min(step, tw - ptw))
@@ -966,6 +969,7 @@ CONTACT_MOVE = float(os.environ.get("ORNA_CONTACT_MOVE", "0.1"))
 ANKLE_UP_PLANTED = float(os.environ.get("ORNA_ANKLE_UP_PLANTED", "45"))
 CONTACT_MIN = int(os.environ.get("ORNA_CONTACT_MIN", "3"))
 STEP_MIN_KEYS = int(os.environ.get("ORNA_STEP_MIN_KEYS", "4"))
+TW_BEND_GATE = os.environ.get("ORNA_TW_BEND_GATE", "0") == "1"
 LOCK_CAP = float(os.environ.get("ORNA_LOCK_CAP", "0.12"))
 CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.3"))
 CROUCH_SOFT = float(os.environ.get("ORNA_CROUCH_SOFT", "0.5"))

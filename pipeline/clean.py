@@ -78,6 +78,9 @@ ELBOW_TWIST_MAX = float(os.environ.get("ORNA_ELBOW_TWIST_MAX", "110"))
 TORSO_PIC = float(os.environ.get("ORNA_TORSO_PIC", "0.4"))
 SPIN_PIVOT_OFF = float(os.environ.get("ORNA_SPIN_PIVOT_OFF", "0.15"))
 SPIN_HOLD = os.environ.get("ORNA_SPIN_HOLD", "1") == "1"
+SPIN_VIS_KEEP = float(os.environ.get("ORNA_SPIN_VIS_KEEP", "1.0"))
+SPIN_MIN_LIFT = float(os.environ.get("ORNA_SPIN_MIN_LIFT", "0.12"))
+LEG_PIC_BOUND = os.environ.get("ORNA_LEG_PIC_BOUND", "0") == "1"
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -268,11 +271,25 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     hidden = 1.0 - np.minimum(*confs) if confs else np.ones(n)
     # creator emotes bounce ~2x more than our copy of the video (hip dip per step 0.08 vs 0.03-0.04 leg,
     # measured on 263 emotes): animators exaggerate the knee bounce, and short Roblox legs hide it
-    bounce_legs(W, np.minimum(drop * np.maximum(BOUNCE_GAIN, 1.0 + 0.8 * hidden), BOUNCE_CAP * legs_len))
+    # how tall the dancer stands in the picture (hips above the lower foot, vs her tallest): a deep knee
+    # bend in MediaPipe's 3D under a skirt / baggy trousers is only believed if the picture shows it
+    # per leg: hip->ankle distance in the picture vs that leg at its straightest (a sideways splay keeps
+    # the distance, only a knee bend - or pointing at the camera - shortens it)
+    tall = {}
+    for side, (hp, kn, an, he, to) in LEGS.items():
+        dd = np.linalg.norm(px[:, an] - px[:, hp], axis=1)
+        ok = I[:, an, 1] < 0.98
+        r = np.ones(n)
+        if ok.sum() > 10:
+            ref = np.percentile(dd[ok], 90)
+            r = np.where(ok, np.clip(dd / max(ref, 1e-6), 0.4, 1.0), 1.0)
+            r = smooth(r, 3)
+        tall[side] = r
+    bounce_legs(W, np.minimum(drop * np.maximum(BOUNCE_GAIN, 1.0 + 0.8 * hidden), BOUNCE_CAP * legs_len), tall)
     return info
 
 
-def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
+def bounce_legs(W: np.ndarray, drop: np.ndarray, tall: dict | None = None) -> None:
     """Make the body go up and down like in the video: MediaPipe's 3D is hip-centred, so the hip height
     is lost. Re-solve both legs so the hips sit `drop` lower than standing, feet keep their horizontal
     place, a lifted foot stays lifted, and the knees bend towards where they were."""
@@ -298,7 +315,14 @@ def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
         lift = np.where(lift < thr, lift * np.clip(lift / max(thr, 1e-6), 0, 1), lift) * LIFT_GAIN
         # keep the dancer's own knee bend (MediaPipe 3D keeps it, the picture shows it); the bounce only
         # adds depth when it is deeper - re-solving from a straight standing height straightened bent legs
-        tz = np.maximum(support if KEEP_BEND else -1e9, -(H - drop)) + lift
+        kept = support
+        if tall is not None and side in tall and LEG_PIC_BOUND:
+            # the leg can't be shorter (more bent) than the picture shows: the picture length is a lower
+            # bound for the 3D hip->ankle distance (foreshortening only makes it look shorter)
+            hor2 = rel[side][:, 0] ** 2 + rel[side][:, 1] ** 2
+            need = (tall[side] * H * 0.97) ** 2 - hor2
+            kept = np.minimum(support, -np.sqrt(np.maximum(need, 0.0)))
+        tz = np.maximum(kept if KEEP_BEND else -1e9, -(H - drop)) + lift
         hor = rel[side].copy(); hor[:, 2] = 0
         maxh = np.sqrt(np.maximum((0.995 * (L1 + L2)) ** 2 - tz ** 2, 0))
         hn = np.linalg.norm(hor, axis=1)
@@ -728,7 +752,7 @@ def _ease5(u):
     return u * u * u * (10 - 15 * u + 6 * u * u)
 
 
-def turn_mode(W: np.ndarray) -> list:
+def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
     """Every real turn (>= TURN_MODE_MIN degrees at > 2 deg/frame) is re-animated the way pro Roblox
     dance emotes animate turns (measured on 18 spins in creator emotes): a knee-bend prep before the
     turn, a smooth slow-fast-slow rotation, the turn taken on one foot with the free knee raised high
@@ -773,6 +797,13 @@ def turn_mode(W: np.ndarray) -> list:
         Li = L_all[i]
         support = 27 if Li[27, 2] <= Li[28, 2] else 28
         base_z = float(np.median([((L_all[k][23] + L_all[k][24]) / 2)[2] for k in range(a0, b0 + 1)]))
+        # legs clearly visible in the turn: the free leg copies the video (the animator's raised knee only
+        # fills in for legs hidden by a skirt or the picture edge)
+        keep = 0.0
+        if I is not None and SPIN_VIS_KEEP > 0:
+            v = np.min(I[a0:b0 + 1][:, [25, 26, 27, 28], 3], axis=1)
+            inside = np.max(I[a0:b0 + 1][:, [27, 28], 1], axis=1) < 0.97
+            keep = float(np.clip((np.mean(v * inside) - 0.5) / 0.3, 0, 1)) * SPIN_VIS_KEEP
         for k in range(a0, b0 + 1):
             L = L_all[k]
             if k < i:
@@ -788,7 +819,7 @@ def turn_mode(W: np.ndarray) -> list:
                 u = (k - i) / max(1, j - i)
                 phase = ("turn", u)
                 yaw = (Us[i] + tot * _ease5(u)) * SPIN_EASE + Us[k] * (1 - SPIN_EASE)
-            P = spin_pose(L, phase, support, tot, base_z)
+            P = spin_pose(L, phase, support, tot, base_z, keep)
             W[k] = rotz(L * (1 - w) + P * w, yaw)
             if w > 0.5:
                 SPIN_MASK[k] = True
@@ -797,7 +828,7 @@ def turn_mode(W: np.ndarray) -> list:
     return out
 
 
-def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None) -> np.ndarray:
+def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None, keep: float = 0.0) -> np.ndarray:
     """One frame of a pro-style turn in the local frame (hips on +-x, facing +y, z up).
     phase = ("prep"|"turn"|"land", 0..1)."""
     P = L.copy()
@@ -889,6 +920,21 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
         else:
             P[to] = ank + np.array([0.0, fl * 0.7, -0.06 * leg * (0.3 + passe)])
             P[he] = ank + np.array([0.0, -hl * 0.6, 0.0])
+            if keep > 0:
+                # copy the video's free leg (relative to its hip), keeping the new hip position
+                for idx in (kn, an, he, to):
+                    vid = P[hp] + (L[idx] - L[hp])
+                    P[idx] = P[idx] * (1 - keep) + vid * keep
+                # ...but while the body turns, the free foot travels around the pivot: it must be off the
+                # floor (a dragged foot slid around), so it gets at least a small lift
+                if kind == "turn":
+                    need = floor + SPIN_MIN_LIFT * leg * math.sin(math.pi * min(1.0, max(0.0, u_loc)))
+                    lift = max(0.0, need - P[an, 2])
+                    if lift > 0:
+                        for idx in (an, he, to):
+                            P[idx, 2] += lift
+                        P[kn, 2] += 0.6 * lift
+                        P[kn, 1] += 0.4 * lift
     return P
 
 
@@ -967,7 +1013,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     global SPIN_MASK
     SPIN_MASK = np.zeros(len(W), bool)
     turns = repair_turns(W, depthf, st.kedalaman)
-    turn_steps = turn_mode(W)
+    turn_steps = turn_mode(W, I)
 
     c0, c1, mode = choose_segment(W, st.mulai, st.durasi)
     loop_fit = None
