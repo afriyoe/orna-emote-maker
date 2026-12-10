@@ -2062,6 +2062,13 @@ def _picture_ankles(world, keys, ank):
     idx = [min(i, len(I) - 1) for i in keys]
     J = I[idx].copy(); J[:, :, 1] = J[:, :, 1] / asp
     vis = (J[:, 27, 3] > 0.6) & (J[:, 28, 3] > 0.6) & (I[idx, 27, 1] < 0.95) & (I[idx, 28, 1] < 0.95)
+    spin = _MOTION_I.get("spin")
+    if spin is not None and len(spin) == len(I):
+        # during a turn the feet are re-animated (pivot + step): the blurred picture feet don't apply
+        sp = np.array([bool(spin[i]) for i in idx])
+        if nk >= 3:
+            sp = np.convolve(np.pad(sp.astype(float), 3, mode="edge"), np.ones(7), mode="valid") > 0
+        vis &= ~sp
     if vis.sum() < max(6, 0.2 * nk):
         return False
     hipv = (J[:, 23, :2] + J[:, 24, :2]) / 2
@@ -2343,7 +2350,9 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         # never pull the two ankles closer than the planner allows (legs would pass through each other)
         TL = targets["L"][k] or world["L"][k][2]; TR = targets["R"][k] or world["R"][k][2]
         pulls = any(((targets[s][k] - world[s][k][2]).to_2d()).length > 1e-4 for s in todo)
-        if pulls and Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
+        # (only when both feet are down: a raised foot passes over the standing one)
+        both_down = abs(TL.z - TR.z) < 0.25 * hipw
+        if pulls and both_down and Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
             continue
         sc.frame_set(i + 1)
         crossed_before = legs_cross()

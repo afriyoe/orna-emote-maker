@@ -76,6 +76,8 @@ GROUND_PERSP = float(os.environ.get("ORNA_GROUND_PERSP", "1.5"))
 ELBOW_FIX = os.environ.get("ORNA_ELBOW_FIX", "1") == "1"
 ELBOW_TWIST_MAX = float(os.environ.get("ORNA_ELBOW_TWIST_MAX", "110"))
 TORSO_PIC = float(os.environ.get("ORNA_TORSO_PIC", "0.4"))
+SPIN_PIVOT_OFF = float(os.environ.get("ORNA_SPIN_PIVOT_OFF", "0.15"))
+SPIN_HOLD = os.environ.get("ORNA_SPIN_HOLD", "1") == "1"
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -858,7 +860,9 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
         hpos = P[hp]
         side = (hpos[0] - hip[0])
         if an == support:
-            foot = np.array([hip[0] + side * SPIN_NARROW, hip[1] + 0.02 * leg, floor])
+            # the pivot foot stands under the turning axis (the hips' centre): beside it, it orbited the
+            # axis as the body turned and slid around the floor
+            foot = np.array([hip[0] + side * SPIN_PIVOT_OFF, hip[1] + 0.02 * leg, floor])
             kfwd = np.array([0.0, 1.0, 0.0])
         else:
             base = np.array([hip[0] + side * SPIN_NARROW, hip[1] + 0.02 * leg, floor])
@@ -1002,6 +1006,28 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     rootx = rootx - rootx[c0]
     if st.loop:
         loop_blend(rootx, c0, c1, 0.0)
+    # turns are done on a pivot foot: the body can't travel during the turn (the pivot foot was dragged
+    # across the floor). Hold the body where the turn starts, catch up in the landing step after it.
+    if SPIN_HOLD and SPIN_MASK.any():
+        m = SPIN_MASK.copy()
+        i = 0
+        nW = len(rootx)
+        while i < nW:
+            if not m[i]:
+                i += 1; continue
+            j = i
+            while j + 1 < nW and m[j + 1]:
+                j += 1
+            hold = rootx[max(i - 1, 0)]
+            end = min(nW - 1, j + 8)
+            target_end = rootx[end]
+            rootx[i:j + 1] = hold
+            for k_ in range(j + 1, end + 1):
+                u = (k_ - j) / (end - j + 1); u = u * u * (3 - 2 * u)
+                rootx[k_] = hold * (1 - u) + rootx[k_] * u
+            i = end + 1
+        if st.loop:
+            loop_blend(rootx, c0, c1, 0.0)
     # Roblox: the root must stay near its start -> soft limit (keeps the shape of the sway)
     rootx = ROOTX_MAX * np.tanh(rootx / ROOTX_MAX)
 
