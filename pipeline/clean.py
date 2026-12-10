@@ -89,6 +89,10 @@ SPIN_LEG_GAP = float(os.environ.get("ORNA_SPIN_LEG_GAP", "0.28"))
 SPIN_CATCH_PER_M = float(os.environ.get("ORNA_SPIN_CATCH_PER_M", "0"))
 SPIN_HOLD_MAX = float(os.environ.get("ORNA_SPIN_HOLD_MAX", "0.15"))
 DEPTH_HYST = int(os.environ.get("ORNA_DEPTH_HYST", "5"))
+SPIN_STYLE = os.environ.get("ORNA_SPIN_STYLE", "paddle")
+SPIN_PADDLE_GAP = float(os.environ.get("ORNA_SPIN_PADDLE_GAP", "0.30"))
+SPIN_PADDLE_LIFT = float(os.environ.get("ORNA_SPIN_PADDLE_LIFT", "0.05"))
+SPIN_FLOOR_FIX = os.environ.get("ORNA_SPIN_FLOOR_FIX", "1") == "1"
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -99,6 +103,7 @@ SPIN_NARROW = float(os.environ.get("ORNA_SPIN_NARROW", "0.75"))   # feet this cl
 SPIN_LIFT = float(os.environ.get("ORNA_SPIN_LIFT", "0.10"))      # x leg length
 TURN_MODE_MIN = float(os.environ.get("ORNA_TURN_MODE_MIN", "150"))
 SPIN_MASK = None
+SPIN_SUP = None      # pivot foot (27/28) per frame during turns, 0 elsewhere
 SYM_SEEN = os.environ.get("ORNA_SYM_SEEN", "1") == "1"
 SYM_SEEN_ARMS = os.environ.get("ORNA_SYM_SEEN_ARMS", "1") == "1"
 SYM_ARMS = os.environ.get("ORNA_SYM_ARMS", "1") == "1"
@@ -831,6 +836,8 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
         Li = L_all[i]
         support = 27 if Li[27, 2] <= Li[28, 2] else 28
         base_z = float(np.median([((L_all[k][23] + L_all[k][24]) / 2)[2] for k in range(a0, b0 + 1)]))
+        # one floor for the whole turn (per-frame floors from the blurred video legs made the hips bob)
+        floor_z = float(np.median([min(L_all[k][27, 2], L_all[k][28, 2]) for k in range(a0, b0 + 1)]))
         # legs clearly visible in the turn: the free leg copies the video (the animator's raised knee only
         # fills in for legs hidden by a skirt or the picture edge)
         keep = 0.0
@@ -858,7 +865,7 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
                 yaw = (Us[i] + tot * _ease5(u)) * SPIN_EASE + Us[k] * (1 - SPIN_EASE)
             yaw_k = yaw
             piv_local = rotz(piv_w[None, :], -yaw_k)[0] if SPIN_PIVOT_FIX else None
-            P = spin_pose(L, phase, support, tot, base_z, keep, piv_local)
+            P = spin_pose(L, phase, support, tot, base_z, keep, piv_local, floor_z)
             Wk = L * (1 - w) + P * w
             if k > j and SPIN_LAND_STEP > 0:
                 # landing: the pivot foot moves from the pivot spot back to where the video has it -
@@ -876,12 +883,13 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
             W[k] = rotz(Wk, yaw)
             if w > 0.5:
                 SPIN_MASK[k] = True
+                SPIN_SUP[k] = support
         out.append({"start_s": round(i / FPS, 2), "end_s": round(j / FPS, 2),
                     "turn_deg": int(round(np.degrees(tot))), "kaki_tumpu": "kiri" if support == 27 else "kanan"})
     return out
 
 
-def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None, keep: float = 0.0, piv: np.ndarray | None = None) -> np.ndarray:
+def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None, keep: float = 0.0, piv: np.ndarray | None = None, floor_fix: float | None = None) -> np.ndarray:
     """One frame of a pro-style turn in the local frame (hips on +-x, facing +y, z up).
     phase = ("prep"|"turn"|"land", 0..1)."""
     P = L.copy()
@@ -891,6 +899,8 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
     sh_ = 0.5 * (np.linalg.norm(P[27] - P[25]) + np.linalg.norm(P[28] - P[26]))
     leg = th + sh_
     floor = min(P[27, 2], P[28, 2])        # ankle height of the standing foot (toes/heel sit lower)
+    if floor_fix is not None and SPIN_FLOOR_FIX:
+        floor = floor_fix
     # hip height: knee-bend prep, soft knees while turning, a little give on landing
     if kind == "prep":
         dip = SPIN_PREP * leg * math.sin(math.pi * min(1.0, u * 1.25))
@@ -965,6 +975,22 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
             up = np.array([hip[0] + sup_side * 0.25, hip[1] + 0.10 * leg, floor + SPIN_PASSE * leg])
             foot = base * (1 - passe) + up * passe
             kfwd = np.array([math.copysign(SPIN_TURNOUT, side) * passe, 1.0, 0.0])
+            if SPIN_STYLE == "paddle" and kind == "turn":
+                # paddle turn (how most people turn on the spot): the free foot stays close beside the
+                # pivot foot, on the side it belongs to, and taps the floor in small steps as the body
+                # goes round - no leg swinging behind, no crossing
+                if piv is not None:
+                    pv = np.array([piv[0], piv[1]])
+                else:
+                    pv = np.array([hip[0] - side * SPIN_PIVOT_OFF, hip[1]])
+                sgn_side = 1.0 if side > 0 else -1.0
+                fx = pv[0] + sgn_side * SPIN_PADDLE_GAP * leg
+                fy = pv[1] - 0.04 * leg
+                taps = max(2, int(round(2 * abs(total) / (2 * math.pi))))
+                lift = SPIN_PADDLE_LIFT * leg * abs(math.sin(math.pi * taps * min(1.0, max(0.0, u_loc))))
+                foot = np.array([fx, fy, floor + lift])
+                kfwd = np.array([0.15 * sgn_side, 1.0, 0.0])
+                passe = 0.0
         d = foot - hpos; dl0 = np.linalg.norm(d)
         dl = min(dl0, leg * 0.999); dn = d / max(dl0, 1e-9)
         a_ = (th * th - sh_ * sh_ + dl * dl) / (2 * dl)
@@ -983,7 +1009,12 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
         else:
             P[to] = ank + np.array([0.0, fl * 0.7, -0.06 * leg * (0.3 + passe)])
             P[he] = ank + np.array([0.0, -hl * 0.6, 0.0])
-            if keep > 0:
+            if SPIN_STYLE == "paddle" and kind == "turn":
+                # paddle: the heel comes up, the ball of the foot stays on (or just above) the floor
+                h_up = max(0.0, P[an, 2] - floor)
+                P[to] = ank + np.array([0.0, fl * 0.75, -max(h_up - 0.01 * leg, 0.0) - 0.02 * leg])
+                P[he] = ank + np.array([0.0, -hl * 0.6, -0.02 * leg])
+            if keep > 0 and not (SPIN_STYLE == "paddle" and kind == "turn"):
                 # copy the video's free leg (relative to its hip), keeping the new hip position
                 for idx in (kn, an, he, to):
                     vid = P[hp] + (L[idx] - L[hp])
@@ -1093,8 +1124,9 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     depthf = np.full(len(W), st.kedalaman)
     mirrored = fix_depth_mirror(W, I)
     elbows_fixed = fix_elbow_depth(W)
-    global SPIN_MASK
+    global SPIN_MASK, SPIN_SUP
     SPIN_MASK = np.zeros(len(W), bool)
+    SPIN_SUP = np.zeros(len(W), np.int16)
     turns = repair_turns(W, depthf, st.kedalaman)
     turn_steps = turn_mode(W, I)
 
@@ -1173,7 +1205,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])
     seg = slice(c0, c1 + 1)
     np.savez_compressed(out_npz, W=W[seg], rootx=rootx[seg], depthf=depthf[seg], yaw=yaw[seg], loop=np.array(st.loop),
-                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg])
+                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg], spin_sup=SPIN_SUP[seg])
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),

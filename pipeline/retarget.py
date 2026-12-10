@@ -1121,6 +1121,12 @@ def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
             if spin is not None and len(spin) == n:
                 vis = np.where(spin[:, None], 0.0, vis)   # spins: the rebuilt steps decide, not the blur
             c = np.where(vis > 0.5, c2, c)           # trust the picture where the feet are visible
+    # in a turn only the pivot foot stands; the free foot paddles (taps) and must never be pinned
+    sup = _MOTION_I.get("spin_sup")
+    if sup is not None and len(sup) == n:
+        for j, an in ((0, 27), (1, 28)):
+            m_ = sup > 0
+            c[m_, j] = (sup[m_] == an)
     # remove flicker: a contact/lift must last at least CONTACT_MIN frames (a 3-6 frame gap became a
     # 2-3 key 'step' arc: the knee snapped up 30-40 deg and back)
     out = c.copy()
@@ -1998,6 +2004,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     if "I" in d:
         _MOTION_I["I"] = d["I"]; _MOTION_I["aspect"] = float(d["aspect"]) if "aspect" in d else 0.5625
         _MOTION_I["spin"] = d["spin"].astype(bool) if "spin" in d else None
+        _MOTION_I["spin_sup"] = d["spin_sup"].astype(int) if "spin_sup" in d else None
     n = len(W)
     keys = list(range(0, n, step))
     if keys[-1] != n - 1:
@@ -2339,6 +2346,13 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                 a0 = targets[s][max(q - 1, 0)] or ank[s][max(q - 1, 0)]
                 a1 = targets[s][min(e + 1, nk - 1)] or ank[s][min(e + 1, nk - 1)]
                 trav = Vector((a1.x - a0.x, a1.y - a0.y, 0)).length
+                spn_a = _MOTION_I.get("spin")
+                if spn_a is not None:
+                    insp = np.mean([bool(spn_a[min(keys[r], len(spn_a) - 1)]) for r in range(q0, e0 + 1)])
+                    if insp > 0.3:
+                        # the free foot of a turn: the turn already paddles it (small taps) - no big arc
+                        q = max(e, e0) + 1
+                        continue
                 h = min(STEP_ARC * trav, 0.22 * legl)
                 if trav > 0.04 * legl and h > 0.02 * legl:
                     m_ = e - q + 1
