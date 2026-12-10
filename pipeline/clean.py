@@ -100,6 +100,7 @@ SPIN_STEP_LIFT = float(os.environ.get("ORNA_SPIN_STEP_LIFT", "0.18"))
 SPIN_CENTER = float(os.environ.get("ORNA_SPIN_CENTER", "0"))
 SPIN_CENTER_MAX = float(os.environ.get("ORNA_SPIN_CENTER_MAX", "0.45"))
 SPIN_CENTER_RAMP = int(os.environ.get("ORNA_SPIN_CENTER_RAMP", "12"))
+SPIN_CENTER_STEP = float(os.environ.get("ORNA_SPIN_CENTER_STEP", "0.025"))
 SPIN_CENTER_FREE = os.environ.get("ORNA_SPIN_CENTER_FREE", "1") == "1"
 SPIN_STEP_DEG = float(os.environ.get("ORNA_SPIN_STEP_DEG", "120"))
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
@@ -839,10 +840,41 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
         d[k - a0, :2] = off * w * SPIN_CENTER
     legs = (25, 26, 27, 28, 29, 30, 31, 32)
     upper = [x for x in range(W.shape[1]) if x not in legs]
+    # a planted foot must stay within reach of its hip (else the leg IK drags it = a slide)
+    Ls = {}
     for an in (27, 28):
         hp = 23 if an == 27 else 24; kn = an - 2
-        L1 = float(np.median(np.linalg.norm(W[a0:b0 + 1, kn] - W[a0:b0 + 1, hp], axis=1)))
-        L2 = float(np.median(np.linalg.norm(W[a0:b0 + 1, an] - W[a0:b0 + 1, kn], axis=1)))
+        Ls[an] = (float(np.median(np.linalg.norm(W[a0:b0 + 1, kn] - W[a0:b0 + 1, hp], axis=1))),
+                  float(np.median(np.linalg.norm(W[a0:b0 + 1, an] - W[a0:b0 + 1, kn], axis=1))))
+    for k in range(b0 - a0 + 1):
+        lo, hi = 0.0, 1.0
+        for _ in range(12):
+            sc = hi if lo == hi else (lo + hi) / 2
+            ok = True
+            for an in (27, 28):
+                hp = 23 if an == 27 else 24
+                fa = W[a0 + k, an] + (d[k] * sc * wf[k] if (an != support and SPIN_CENTER_FREE) else 0)
+                if np.linalg.norm(W[a0 + k, hp] + d[k] * sc - fa) > 0.97 * sum(Ls[an]):
+                    ok = False
+            if ok:
+                lo = sc
+                if sc == hi:
+                    break
+            else:
+                hi = sc
+        d[k] *= lo
+    # gentle: limit how fast the hips shift (the speed check is < 1 stud/frame for every part)
+    for k in range(1, len(d)):
+        st = d[k] - d[k - 1]; sl = float(np.linalg.norm(st))
+        if sl > SPIN_CENTER_STEP:
+            d[k] = d[k - 1] + st * (SPIN_CENTER_STEP / sl)
+    for k in range(len(d) - 2, -1, -1):
+        st = d[k] - d[k + 1]; sl = float(np.linalg.norm(st))
+        if sl > SPIN_CENTER_STEP:
+            d[k] = d[k + 1] + st * (SPIN_CENTER_STEP / sl)
+    for an in (27, 28):
+        hp = 23 if an == 27 else 24; kn = an - 2
+        L1, L2 = Ls[an]
         hnew = W[a0:b0 + 1, hp] + d
         if an != support and SPIN_CENTER_FREE:
             # the free foot, in the air or only tapping during the turn, travels with the body
@@ -1012,7 +1044,7 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
             if w > 0.5:
                 SPIN_MASK[k] = True
                 SPIN_SUP[k] = support
-        if SPIN_CENTER > 0 and SPIN_PIVOT_FIX:
+        if SPIN_CENTER > 0 and SPIN_PIVOT_FIX and abs(np.degrees(tot)) <= 540:
             _center_over_pivot(W, a0, i, j, b0, support, piv_w)
         if SPIN_STYLE == "paddle" and SPIN_STEPIFY and abs(np.degrees(tot)) <= 540:
             _stepify_free_foot(W, i, j, 28 if support == 27 else 27, total_deg=abs(np.degrees(tot)))
