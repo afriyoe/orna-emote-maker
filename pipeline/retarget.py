@@ -2242,6 +2242,12 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             if stl is not None:
                 # the picture shows this foot standing still: it is planted, never a gliding 'step'
                 mov &= ~np.array([bool(stl[min(i, len(stl) - 1), j]) for i in keys])
+            spn = _MOTION_I.get("spin")
+            if spn is not None:
+                # in a turn the foot on the floor is the pivot: pinned while the body turns over it
+                # (the rig's hip width differs a little from the dancer's, so the solved ankle orbits)
+                mov &= ~np.array([bool(spn[min(i, len(spn) - 1)]) and bool(contact[min(i, len(contact) - 1), j])
+                                  for i in keys])
             moving[s] = mov & np.array(on)
             on = [o and not m for o, m in zip(on, moving[s])]
             steplen[s] = legl
@@ -2381,7 +2387,19 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         # (only when both feet are down: a raised foot passes over the standing one)
         both_down = abs(TL.z - TR.z) < 0.25 * hipw
         if pulls and both_down and Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
-            continue
+            # feet close together: still hold the firm foothold (pivot in a turn / still in the picture)
+            # where it stands, and leave the other foot alone
+            spn_ = _MOTION_I.get("spin"); stl_ = _MOTION_I.get("still")
+            def firm_(ss):
+                j = 0 if ss == "L" else 1
+                ii = min(i, len(contact) - 1)
+                f_ = bool(contact[ii, j]) and ((spn_ is not None and bool(spn_[min(i, len(spn_) - 1)]))
+                                              or (stl_ is not None and bool(stl_[min(i, len(stl_) - 1), j])))
+                return f_
+            firm_s = [ss for ss in todo if firm_(ss)]
+            if len(firm_s) != 1:
+                continue
+            todo = firm_s
         sc.frame_set(i + 1)
         crossed_before = legs_cross()
         for s in todo:
@@ -2431,9 +2449,67 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         # the lock must not make the legs pass through each other: keep the unlocked pose then
         if not crossed_before and legs_cross():
             _DBG_ON.setdefault("revert", []).append(int(i))
-            for s in ("L", "R"):
-                for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
+            def restore(ss):
+                for b in (f"FK_UpperLeg.{ss}", f"FK_LowerLeg.{ss}", f"FK_Foot.{ss}"):
                     out[k][b] = poses[k][b]
+                    arm.pose.bones[b].matrix_basis = poses[k][b]
+                bpy.context.view_layer.update()
+            # try giving up only one lock first: keep the firmer foothold (still in the picture / pivot)
+            stl = _MOTION_I.get("still")
+            def firm(ss):
+                j = 0 if ss == "L" else 1
+                v = 2.0 * bool(contact[min(i, len(contact) - 1), j])
+                if stl is not None:
+                    v += bool(stl[min(i, len(stl) - 1), j])
+                return v
+            order = sorted([ss for ss in todo], key=firm)
+            fixed_one = False
+            if len(order) == 2:
+                saved = {b: out[k][b].copy() for ss in ("L", "R") for b in (f"FK_UpperLeg.{ss}", f"FK_LowerLeg.{ss}", f"FK_Foot.{ss}")}
+                restore(order[0])
+                if not legs_cross():
+                    fixed_one = True
+                else:
+                    for b, q in saved.items():
+                        out[k][b] = q; arm.pose.bones[b].matrix_basis = q
+                    bpy.context.view_layer.update()
+            if not fixed_one:
+                spn2 = _MOTION_I.get("spin")
+                in_turn = spn2 is not None and bool(spn2[min(i, len(spn2) - 1)])
+                firm_keep = [ss for ss in order if firm(ss) >= 2] if in_turn else []
+                if firm_keep:
+                    # the firm foothold (planted / pivot) keeps its lock: any other locked leg goes back, and
+                    # the free leg swings out a little (hip) until the legs no longer pass through each other
+                    for ss in order:
+                        if ss not in firm_keep:
+                            restore(ss)
+                    if legs_cross() and len(firm_keep) == 1:
+                        fs = "R" if firm_keep[0] == "L" else "L"
+                        ub = pb[f"FK_UpperLeg.{fs}"]
+                        Hh = ub.head.copy()
+                        sgn = 1.0 if fs == "L" else -1.0
+                        # outward = away from the firm hip, in the horizontal plane
+                        other = pb[f"FK_UpperLeg.{firm_keep[0]}"].head
+                        outv = (Hh - other); outv.z = 0
+                        if outv.length > 1e-6:
+                            outv.normalize()
+                            down = Vector((0, 0, -1))
+                            axis = down.cross(outv).normalized()
+                            for _ in range(6):
+                                M = ub.matrix.copy()
+                                R6 = Matrix.Rotation(math.radians(-5), 4, axis)
+                                nm = Matrix.Translation(Hh) @ R6 @ Matrix.Translation(-Hh) @ M
+                                ub.matrix = nm; bpy.context.view_layer.update()
+                                if not legs_cross():
+                                    break
+                            for b in (f"FK_UpperLeg.{fs}",):
+                                out[k][b] = pb[b].matrix_basis.copy()
+                else:
+                    for s in ("L", "R"):
+                        for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
+                            out[k][b] = poses[k][b]
+    if os.environ.get("ORNA_DEBUG_LOCK"):
+        print("LOCK_REVERT", _DBG_ON.get("revert", []), flush=True)
     if loop:
         _close_loop(out, keys)
     _write_keys(arm, sc, out, keys, n)
