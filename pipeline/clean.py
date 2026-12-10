@@ -67,7 +67,15 @@ BOUNCE_GAIN = float(os.environ.get("ORNA_BOUNCE_GAIN", "1.6"))
 BOUNCE_CAP = float(os.environ.get("ORNA_BOUNCE_CAP", "0.3"))
 LIFT_GAIN = float(os.environ.get("ORNA_LIFT_GAIN", "1.3"))
 STEP_BOB = float(os.environ.get("ORNA_STEP_BOB", "0.05"))
-MICRO_LIFT = float(os.environ.get("ORNA_MICRO_LIFT", "0.05"))
+MICRO_LIFT = float(os.environ.get("ORNA_MICRO_LIFT", "0.0"))
+KEEP_BEND = os.environ.get("ORNA_KEEP_BEND", "1") == "1"
+EDGE_Y = float(os.environ.get("ORNA_EDGE_Y", "1.01"))
+GROUND_FEET = os.environ.get("ORNA_GROUND_FEET", "1") == "1"
+GROUND_SPEED = float(os.environ.get("ORNA_GROUND_SPEED", "0.03"))   # torso lengths / frame
+GROUND_PERSP = float(os.environ.get("ORNA_GROUND_PERSP", "1.5"))
+ELBOW_FIX = os.environ.get("ORNA_ELBOW_FIX", "1") == "1"
+ELBOW_TWIST_MAX = float(os.environ.get("ORNA_ELBOW_TWIST_MAX", "110"))
+TORSO_PIC = float(os.environ.get("ORNA_TORSO_PIC", "0.4"))
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
@@ -189,7 +197,7 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     n = len(W); up = np.array([0, 0, 1.0]); info = {}
     def seen(k):
         y, v = I[:, k, 1], I[:, k, 3]
-        inside = np.clip((1.0 - y) / 0.05, 0, 1)        # fades out at the bottom edge of the video
+        inside = np.clip((EDGE_Y - y) / 0.05, 0, 1)     # fades out only once the joint leaves the picture
         return inside * np.clip((v - 0.05) / 0.2, 0, 1)  # visibility only matters when very low (baggy pants!)
     def smooth(x, k):
         if len(x) < 3:
@@ -286,7 +294,9 @@ def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
         # tiny foot lifts (tracking noise / shuffles) stay on the floor, real steps go a bit higher
         thr = MICRO_LIFT * (L1 + L2)
         lift = np.where(lift < thr, lift * np.clip(lift / max(thr, 1e-6), 0, 1), lift) * LIFT_GAIN
-        tz = -(H - drop) + lift
+        # keep the dancer's own knee bend (MediaPipe 3D keeps it, the picture shows it); the bounce only
+        # adds depth when it is deeper - re-solving from a straight standing height straightened bent legs
+        tz = np.maximum(support if KEEP_BEND else -1e9, -(H - drop)) + lift
         hor = rel[side].copy(); hor[:, 2] = 0
         maxh = np.sqrt(np.maximum((0.995 * (L1 + L2)) ** 2 - tz ** 2, 0))
         hn = np.linalg.norm(hor, axis=1)
@@ -299,6 +309,188 @@ def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
         W[:, kn] = knee
         for idx in (an, he, to):
             W[:, idx] = W[:, idx] + delta
+
+
+def ground_feet(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int) -> dict:
+    """Feet that stand still in the video stand on the floor. The camera usually looks a little down at
+    the dancer, so a planted foot that is further away sits HIGHER in the picture; read flat, that looked
+    like a lifted foot and folded the knee (rig 'running' while the dancer stood in a wide stance).
+    A planted foot that is higher than the floor foot is put back on the floor and the height
+    difference goes into distance from the camera; the knee is re-solved (bone lengths kept)."""
+    n = len(W)
+    if not GROUND_FEET or n < 9:
+        return {}
+    px = np.stack([I[..., 0] * Wd, I[..., 1] * Hd], axis=-1)
+    torso = np.median(np.linalg.norm((px[:, 11] + px[:, 12]) / 2 - (px[:, 23] + px[:, 24]) / 2, axis=-1))
+    planted = {}
+    for an in (27, 28):
+        v = np.linalg.norm(np.gradient(px[:, an], axis=0), axis=-1) / max(torso, 1.0)
+        v = np.convolve(np.pad(v, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+        ok = (I[:, an, 3] > 0.5) & (I[:, an, 1] < 1.0)
+        planted[an] = np.clip((GROUND_SPEED - v) / (0.5 * GROUND_SPEED), 0, 1) * ok
+    up = np.array([0, 0, 1.0])
+    fixed = 0
+    tgt = {an: W[:, an].copy() for an in (27, 28)}
+    wts = {an: np.zeros(n) for an in (27, 28)}
+    for f in range(n):
+        cand = [an for an in (27, 28) if planted[an][f] > 0.5]
+        if not cand:
+            continue
+        floor = min(W[f, an, 2] for an in cand)
+        for an in cand:
+            hp = 23 if an == 27 else 24
+            kn = an - 2
+            leg = np.linalg.norm(W[f, kn] - W[f, hp]) + np.linalg.norm(W[f, an] - W[f, kn])
+            dz = W[f, an, 2] - floor
+            if dz < 0.04 * leg:
+                continue
+            t = W[f, an].copy()
+            t[2] = floor
+            t[1] -= GROUND_PERSP * dz                 # higher in the picture = further from the camera
+            # the floor height wins over the guessed distance: keep the target within the leg's reach
+            reach = 0.985 * leg
+            vz = W[f, hp, 2] - floor
+            hmax = np.sqrt(max(reach * reach - vz * vz, 0.0))
+            hv = t[:2] - W[f, hp, :2]
+            hl = float(np.linalg.norm(hv))
+            if hl > hmax:
+                # keep the sideways part (seen in the picture), shorten the depth part first
+                dx = float(np.clip(hv[0], -hmax, hmax))
+                dy = np.sign(hv[1]) * np.sqrt(max(hmax * hmax - dx * dx, 0.0))
+                t[0] = W[f, hp, 0] + dx; t[1] = W[f, hp, 1] + dy
+            tgt[an][f] = t
+            wts[an][f] = planted[an][f]
+            fixed += 1
+    for an in (27, 28):
+        w = np.convolve(np.pad(wts[an], 4, mode="edge"), np.ones(9) / 9, mode="valid")
+        if w.max() <= 0:
+            continue
+        hp = 23 if an == 27 else 24
+        kn = an - 2
+        L1 = float(np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1)))
+        L2 = float(np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1)))
+        T = W[:, an] * (1 - w[:, None]) + tgt[an] * w[:, None]
+        # knee bends forward and towards where it was (sideways part from the picture)
+        pole = (W[:, kn] - (W[:, hp] + W[:, an]) / 2) + np.array([0, 0.05, 0])
+        knee, ank = _ik_knee(W[:, hp], T, L1, L2, pole)
+        m = w > 1e-3
+        delta = ank - W[:, an]
+        W[m, kn] = knee[m]
+        for idx in (an, an + 2, an + 4):
+            W[m, idx] = W[m, idx] + delta[m]
+    return {"kaki_dipijak_dibetulkan_frame": int(fixed)}
+
+
+def _rot_between(a, b):
+    """Rotation matrix taking unit vector a to unit vector b."""
+    v = np.cross(a, b); c = float(np.dot(a, b)); sn = np.linalg.norm(v)
+    if sn < 1e-8:
+        return np.eye(3) if c > 0 else -np.eye(3)
+    K = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + K + K @ K * ((1 - c) / (sn * sn))
+
+
+def fix_elbow_depth(W: np.ndarray) -> int:
+    """The picture gives the forearm's direction on screen, not whether it points towards or away from
+    the camera. MediaPipe sometimes puts the hand BEHIND while the elbow bends forward - an elbow that
+    bends backwards. The rig then had to twist the upper arm 150-190 deg (beyond the twist limit) and
+    the forearm ended up pointing sideways. Where the guessed depth needs such an impossible elbow,
+    the forearm's depth is mirrored to the side the elbow can actually bend to."""
+    if not ELBOW_FIX:
+        return 0
+    fixed = 0
+    n = len(W)
+    for f_ in range(n):
+        P = W[f_]
+        sh_mid = (P[11] + P[12]) / 2; hip_mid = (P[23] + P[24]) / 2
+        up = sh_mid - hip_mid; up /= np.linalg.norm(up) + 1e-9
+        across = P[12] - P[11]; across -= up * across.dot(up); across /= np.linalg.norm(across) + 1e-9
+        front = np.cross(up, across)
+        nose = P[0] - sh_mid
+        if nose.dot(front) < 0:
+            front = -front
+        for sh, el, wr, hand in ((11, 13, 15, (17, 19, 21)), (12, 14, 16, (18, 20, 22))):
+            u = P[el] - P[sh]; fo = P[wr] - P[el]
+            lu = np.linalg.norm(u); lf = np.linalg.norm(fo)
+            if lu < 1e-6 or lf < 1e-6:
+                continue
+            ul = u / lu
+            out = P[sh] - sh_mid; out -= up * out.dot(up); out /= np.linalg.norm(out) + 1e-9
+            y0 = _rot_between(out, ul) @ front
+            y0 -= ul * y0.dot(ul)
+            if np.linalg.norm(y0) < 1e-6:
+                continue
+            y0 /= np.linalg.norm(y0)
+            def twist(fv):
+                w = fv - ul * fv.dot(ul)
+                if np.linalg.norm(w) < 0.25 * lf:           # nearly straight elbow: any twist is fine
+                    return 0.0
+                w /= np.linalg.norm(w)
+                return abs(math.degrees(math.atan2(np.cross(y0, w).dot(ul), y0.dot(w))))
+            t0 = twist(fo)
+            if t0 <= ELBOW_TWIST_MAX:
+                continue
+            f2 = fo.copy(); f2[1] = -f2[1]                  # same picture, other depth
+            if twist(f2) + 20 < t0:
+                delta = (P[el] + f2) - P[wr]
+                W[f_, wr] += delta
+                for h in hand:
+                    W[f_, h] += delta
+                fixed += 1
+    return fixed
+
+
+def anchor_torso(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int) -> dict:
+    """How far the body is turned, read from the picture: MediaPipe's 3D under-turns the shoulders and
+    hips (the picture shows them much narrower than the rig did -> the rig always faced the camera).
+    Like the limbs: the shoulder/hip line's on-screen part comes from the picture, the rest of its
+    length goes into depth (turn), with the turn's direction from MediaPipe (kept steady over time).
+    Arms and legs move along with their shoulder/hip."""
+    if TORSO_PIC <= 0:
+        return {}
+    n = len(W)
+    px = np.stack([I[..., 0] * Wd, I[..., 1] * Hd], axis=-1)
+    def L3(a, b): return np.linalg.norm(W[:, a] - W[:, b], axis=-1)
+    def L2(a, b): return np.linalg.norm(px[:, a] - px[:, b], axis=-1)
+    tor3 = 0.5 * (L3(11, 23) + L3(12, 24))
+    tor2 = 0.5 * (L2(11, 23) + L2(12, 24))
+    r = tor3 / np.maximum(tor2, 1.0)                       # metres per pixel from the torso sides
+    k = 15
+    rp = np.pad(r, k, mode="edge")
+    mpp = np.array([np.median(rp[i:i + 2 * k + 1]) for i in range(n)])
+    info = {}
+    chains = {11: [13, 15, 17, 19, 21], 12: [14, 16, 18, 20, 22], 23: [25, 27, 29, 31], 24: [26, 28, 30, 32]}
+    for a, b, nm in ((11, 12, "bahu"), (23, 24, "pinggul")):
+        vis = np.minimum(I[:, a, 3], I[:, b, 3])
+        L = float(np.percentile(np.concatenate([L3(a, b), L2(a, b) * mpp]), 90))
+        d2 = px[:, b] - px[:, a]
+        planar_x = -d2[:, 0] * mpp                          # blender x (picture x mirrored)
+        v = W[:, b] - W[:, a]
+        tz = v[:, 2]
+        # turn direction: MediaPipe's depth sign, held when it is unsure (no flicker)
+        sg = np.sign(v[:, 1]); conf = np.abs(v[:, 1]) / max(L, 1e-6)
+        for i in range(1, n):
+            if conf[i] < 0.15 or sg[i] == 0:
+                sg[i] = sg[i - 1] if sg[i - 1] != 0 else 1.0
+        if sg[0] == 0:
+            sg[0] = 1.0
+        px_ = np.clip(planar_x, -L, L)
+        dep = sg * np.sqrt(np.maximum(L * L - px_ ** 2 - tz ** 2, 0.0))
+        new = np.stack([px_, dep, tz], 1)
+        # keep MediaPipe's length (rig proportions) and blend
+        new *= (np.linalg.norm(v, axis=1) / np.maximum(np.linalg.norm(new, axis=1), 1e-9))[:, None]
+        w = np.clip((vis - 0.4) / 0.3, 0, 1)[:, None] * TORSO_PIC
+        v2 = v * (1 - w) + new * w
+        mid = (W[:, a] + W[:, b]) / 2
+        da = (mid - v2 / 2) - W[:, a]; db = (mid + v2 / 2) - W[:, b]
+        for j, dl in ((a, da), (b, db)):
+            W[:, j] += dl
+            for c in chains[j]:
+                W[:, c] += dl
+        yaw0 = np.degrees(np.arctan2(np.abs(v[:, 1]), np.abs(v[:, 0])))
+        yaw1 = np.degrees(np.arctan2(np.abs(v2[:, 1]), np.abs(v2[:, 0])))
+        info[nm + "_putar_median_derajat"] = [round(float(np.median(yaw0)), 1), round(float(np.median(yaw1)), 1)]
+    return info
 
 
 def bridge_hidden_arms(W: np.ndarray, I: np.ndarray, vis_min: float = 0.3, max_gap: int = 20) -> int:
@@ -761,10 +953,13 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     I = fill_gaps(d["img"], valid)
     flips = fix_flips(W, I)
     hidden_fixed = bridge_hidden_arms(W, I)
+    torso_turn = anchor_torso(W, I, Wd, Hd)
     anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "1.0")))
+    grounded = ground_feet(W, I, Wd, Hd)
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
     mirrored = fix_depth_mirror(W, I)
+    elbows_fixed = fix_elbow_depth(W)
     global SPIN_MASK
     SPIN_MASK = np.zeros(len(W), bool)
     turns = repair_turns(W, depthf, st.kedalaman)
@@ -792,7 +987,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     # the feet (weight shift). Only travel is damped (an emote has to stay in place); the sway is the
     # dance itself and is kept in full - damping both made hip-sway dances look stiff.
     ank = (I[:, 27, :2] + I[:, 28, :2]) / 2
-    feet_ok = (I[:, 27, 1] < 0.95) & (I[:, 28, 1] < 0.95) & (np.minimum(I[:, 27, 3], I[:, 28, 3]) > 0.3)
+    feet_ok = (I[:, 27, 1] < 0.99) & (I[:, 28, 1] < 0.99) & (np.minimum(I[:, 27, 3], I[:, 28, 3]) > 0.3)
     if SWAY_SPLIT and feet_ok.mean() > 0.6:
         fx = np.interp(np.arange(len(I)), np.flatnonzero(feet_ok), ank[feet_ok, 0])
         if len(fx) > 31:
@@ -827,6 +1022,9 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         "putaran_teknik_dansa": turn_steps,
         "tangan_tertutup_diisi_frame": hidden_fixed,
         "kaki_terlihat": legs_seen,
+        "kaki_menapak": grounded,
+        "badan_putar_dari_gambar": torso_turn,
+        "siku_dibetulkan_frame": elbows_fixed,
         "turns_repaired": [t for t in turns if t["start_s"] < (c1 + 1) / FPS and t["end_s"] > c0 / FPS],
     }
     return meta

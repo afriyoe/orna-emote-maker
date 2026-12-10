@@ -708,12 +708,16 @@ class Retargeter:
         if ptw is not None:
             tw += 2 * math.pi * round((ptw - tw) / (2 * math.pi))
         lim = math.radians(twist_lim)
+        tw_raw = tw
         tw = max(-lim, min(lim, tw))
         if ptw is not None:                       # and never more than 25 deg of twist change per key
-            step = math.radians(40 if abs(ptw) > lim else 25)       # unwind faster when beyond the limit
+            step = math.radians(max(40, ARM_TW_STEP) if abs(ptw) > lim else ARM_TW_STEP)   # unwind faster beyond the limit
             if key.startswith("leg"):
                 step = math.radians(70)        # the knee's direction follows the leg's geometry
             tw = ptw + max(-step, min(step, tw - ptw))
+        if os.environ.get("ORNA_DEBUG_HINGE") and key == os.environ["ORNA_DEBUG_HINGE"]:
+            print("HINGE", getattr(self, "cur_i", -1), round(math.degrees(tw_raw), 1), round(math.degrees(tw), 1),
+                  round(math.degrees(bend), 1), flush=True)
         self.prev_front[key + "_tw"] = tw
         yd = (Quaternion(ul, tw) @ y0).normalized()
         self.prev_front[key] = yd.copy()
@@ -951,6 +955,11 @@ STEP_SPEED = float(os.environ.get("ORNA_STEP_SPEED", "0.012"))  # x leg length p
 PELVIS_FOLLOW = float(os.environ.get("ORNA_PELVIS_FOLLOW", "0.45"))
 BALANCE = float(os.environ.get("ORNA_BALANCE", "0.3"))
 LEG_DEPTH_MUL = float(os.environ.get("ORNA_LEG_DEPTH_MUL", "1.0"))
+CONTACT_STILL = float(os.environ.get("ORNA_CONTACT_STILL", "0.025"))
+ARM_TW_STEP = float(os.environ.get("ORNA_ARM_TW_STEP", "60"))
+STEP_ARC = float(os.environ.get("ORNA_STEP_ARC", "0.5"))
+CONTACT_MOVE = float(os.environ.get("ORNA_CONTACT_MOVE", "0.1"))
+LOCK_CAP = float(os.environ.get("ORNA_LOCK_CAP", "0.12"))
 CROUCH_CAP = float(os.environ.get("ORNA_CROUCH_CAP", "0.3"))
 CROUCH_SOFT = float(os.environ.get("ORNA_CROUCH_SOFT", "0.5"))
 SOFT_ALL_ITERS = int(os.environ.get("ORNA_SOFT_ALL_ITERS", "0"))
@@ -1039,6 +1048,7 @@ def plan_hinge_signs(W, depthf, keys) -> list[dict]:
 
 
 _MOTION_I: dict = {}
+_DBG_ON: dict = {}
 
 
 def foot_contacts_2d(I, aspect: float) -> np.ndarray | None:
@@ -1059,7 +1069,23 @@ def foot_contacts_2d(I, aspect: float) -> np.ndarray | None:
     sm = np.stack([np.convolve(pad[:, j], np.ones(2 * k + 1) / (2 * k + 1), mode="valid") for j in (0, 1)], 1)
     vz = np.abs(np.gradient(sm, axis=0)) * 30
     c = ((ground - low) < 0.13 * tl) & (vz < 1.0 * tl)
+    still = np.zeros_like(c)
+    if CONTACT_STILL > 0:
+        # a foot that stays still in the picture stands on the floor even when it looks higher than the
+        # other foot: the camera looks down a little, so a planted foot further away sits higher
+        for j, an in ((0, 27), (1, 28)):
+            p2 = np.stack([I[:, an, 0] * aspect, I[:, an, 1]], 1)
+            v = np.linalg.norm(np.gradient(p2, axis=0), axis=1) / max(tl, 1e-6)
+            v = np.convolve(np.pad(v, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+            st_ = (v < CONTACT_STILL) & ((ground[:, 0] - low[:, j]) < 0.9 * tl)
+            c[:, j] |= st_
+            still[:, j] = st_
+            if CONTACT_MOVE > 0:
+                # ...and a foot that moves fast across the picture is stepping, even close to the floor
+                c[:, j] &= ~(v > CONTACT_MOVE)
     c[vis < 0.3] = False
+    still[vis < 0.3] = False
+    _MOTION_I["still"] = still
     return c
 
 
@@ -2193,6 +2219,10 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                     q = e + 1
                 else:
                     q += 1
+            stl = _MOTION_I.get("still")
+            if stl is not None:
+                # the picture shows this foot standing still: it is planted, never a gliding 'step'
+                mov &= ~np.array([bool(stl[min(i, len(stl) - 1), j]) for i in keys])
             moving[s] = mov & np.array(on)
             on = [o and not m for o, m in zip(on, moving[s])]
             steplen[s] = legl
@@ -2205,6 +2235,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
                     on[q] = False; moving[s][q] = True
             if not steplen[s]:
                 steplen[s] = (world[s][0][1] - world[s][0][0]).length + (world[s][0][2] - world[s][0][1]).length
+        _DBG_ON[s] = list(on)
+        _DBG_ON["sched" + s] = None if sched[s] is None else list(sched[s])
         segs = []
         k = 0
         while k < nk:
@@ -2257,7 +2289,43 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             for q in range(nk):
                 if targets[s][q] is None and (ank[s][q] - world[s][q][2]).length > 1e-3:
                     targets[s][q] = ank[s][q]
+    # a foot that travels while it is off the floor must clear it (an arc), not skim along it: a low
+    # swinging foot reads as gliding. Height grows with the distance travelled.
+    if STEP_ARC > 0:
+        for s, j in (("L", 0), ("R", 1)):
+            onv = np.array([bool(contact[min(i, len(contact) - 1), j]) for i in keys])
+            if onv.sum() < 3:
+                continue
+            zf = float(np.median([ank[s][q].z for q in range(nk) if onv[q]]))
+            legl = (world[s][0][1] - world[s][0][0]).length + (world[s][0][2] - world[s][0][1]).length
+            q = 0
+            while q < nk:
+                if onv[q]:
+                    q += 1; continue
+                e = q
+                while e + 1 < nk and not onv[e + 1]:
+                    e += 1
+                a0 = targets[s][max(q - 1, 0)] or ank[s][max(q - 1, 0)]
+                a1 = targets[s][min(e + 1, nk - 1)] or ank[s][min(e + 1, nk - 1)]
+                trav = Vector((a1.x - a0.x, a1.y - a0.y, 0)).length
+                h = min(STEP_ARC * trav, 0.22 * legl)
+                if trav > 0.04 * legl and h > 0.02 * legl:
+                    m_ = e - q + 1
+                    for r in range(q, e + 1):
+                        u = (r - q + 1) / (m_ + 1)
+                        want = zf + h * math.sin(math.pi * u)
+                        base_t = targets[s][r] if targets[s][r] is not None else ank[s][r]
+                        if base_t.z < want:
+                            targets[s][r] = Vector((base_t.x, base_t.y, want))
+                q = e + 1
     hipw = (world["R"][0][0] - world["L"][0][0]).length
+    if os.environ.get("ORNA_DEBUG_LOCK"):
+        np.savez(os.environ["ORNA_DEBUG_LOCK"], keys=np.array(keys), contact=np.array(contact),
+                 ankL=np.array([tuple(world["L"][q][2]) for q in range(nk)]), ankR=np.array([tuple(world["R"][q][2]) for q in range(nk)]),
+                 tL=np.array([tuple(t) if t is not None else (np.nan,) * 3 for t in targets["L"]]),
+                 tR=np.array([tuple(t) if t is not None else (np.nan,) * 3 for t in targets["R"]]),
+                 movL=moving["L"], movR=moving["R"], hipw=hipw, onL=np.array(_DBG_ON.get("L")), onR=np.array(_DBG_ON.get("R")),
+                 schedR=np.array(_DBG_ON.get("schedR") if _DBG_ON.get("schedR") is not None else []))
     MB = _MeshBody(arm)
     LL = [x for x in ("LeftUpperLeg", "LeftLowerLeg", "LeftFoot") if x in MB.parts]
     RL = [x for x in ("RightUpperLeg", "RightLowerLeg", "RightFoot") if x in MB.parts]
@@ -2278,6 +2346,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
         if pulls and Vector((TR.x - TL.x, TR.y - TL.y, 0)).length < 0.55 * hipw:
             continue
         sc.frame_set(i + 1)
+        crossed_before = legs_cross()
         for s in todo:
             H, K0, A0 = world[s][k]
             T = targets[s][k]
@@ -2285,7 +2354,7 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             corr = T - A0
             if corr.length < 1e-3:
                 continue
-            cap = (0.12 + (FOOT_PIC_MAX if picfix else 0.0)) * (l1 + l2)   # small skating + picture fix
+            cap = (LOCK_CAP + (FOOT_PIC_MAX if picfix else 0.0)) * (l1 + l2)   # skating + picture fix
             if corr.length > cap:
                 T = A0 + corr * (cap / corr.length)
             d = T - H; dist = min(d.length, (l1 + l2) * 0.999); dist = max(dist, abs(l1 - l2) + 1e-3)
@@ -2323,7 +2392,8 @@ def _foot_lock(arm, sc, poses, keys, n, loop):
             for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
                 out[k][b] = pb[b].matrix_basis.copy()
         # the lock must not make the legs pass through each other: keep the unlocked pose then
-        if legs_cross():
+        if not crossed_before and legs_cross():
+            _DBG_ON.setdefault("revert", []).append(int(i))
             for s in ("L", "R"):
                 for b in (f"FK_UpperLeg.{s}", f"FK_LowerLeg.{s}", f"FK_Foot.{s}"):
                     out[k][b] = poses[k][b]
@@ -2622,6 +2692,8 @@ def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
     checks["tembus_badan_persen"] = {"value": q["tembus"], "limit": "kecil (lengan masuk ke badan)",
                                      "ok": True, "warn": bool(q["tembus"] > 5)}
     # feet skating on the floor (stud/s while the foot is down)
+    if os.environ.get("ORNA_DEBUG_FEET"):
+        np.savez(os.environ["ORNA_DEBUG_FEET"], heads=heads, names=np.array(names))
     slides = []
     for nm in ("LeftFoot", "RightFoot"):
         if nm in names:
