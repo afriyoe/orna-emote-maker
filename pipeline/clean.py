@@ -63,11 +63,16 @@ DEPTH_MIRROR = os.environ.get("ORNA_DEPTH_MIRROR", "1") == "1"
 FLIP_ISLANDS = os.environ.get("ORNA_FLIP_ISLANDS", "1") == "1"
 SPIN_MODE = os.environ.get("ORNA_SPIN_MODE", "1") == "1"
 SPIN_UPRIGHT = float(os.environ.get("ORNA_SPIN_UPRIGHT", "0.5"))
-SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.5"))       # 0 = video turn timing, 1 = animator easing
+BOUNCE_GAIN = float(os.environ.get("ORNA_BOUNCE_GAIN", "1.6"))
+BOUNCE_CAP = float(os.environ.get("ORNA_BOUNCE_CAP", "0.3"))
+LIFT_GAIN = float(os.environ.get("ORNA_LIFT_GAIN", "1.3"))
+STEP_BOB = float(os.environ.get("ORNA_STEP_BOB", "0.05"))
+MICRO_LIFT = float(os.environ.get("ORNA_MICRO_LIFT", "0.05"))
+SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
 SPIN_LEAN = float(os.environ.get("ORNA_SPIN_LEAN", "8"))         # deg, slight lean while turning
-SPIN_PREP = float(os.environ.get("ORNA_SPIN_PREP", "0.15"))      # x leg, knee-bend before the turn
-SPIN_SOFT = float(os.environ.get("ORNA_SPIN_SOFT", "0.05"))      # x leg, soft knees while turning
+SPIN_PREP = float(os.environ.get("ORNA_SPIN_PREP", "0.06"))      # x leg, knee-bend before the turn
+SPIN_SOFT = float(os.environ.get("ORNA_SPIN_SOFT", "0.03"))      # x leg, soft knees while turning
 SPIN_PASSE = float(os.environ.get("ORNA_SPIN_PASSE", "0.28"))    # x leg, free foot height (passe)
 SPIN_NARROW = float(os.environ.get("ORNA_SPIN_NARROW", "0.75"))   # feet this close under the hips (x hip width)
 SPIN_LIFT = float(os.environ.get("ORNA_SPIN_LIFT", "0.10"))      # x leg length
@@ -251,7 +256,9 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
     legs_len = float(np.median(L3(23, 25) + L3(25, 27)))
     # (only where the legs are guessed: visible legs already bend like the dancer's)
     hidden = 1.0 - np.minimum(*confs) if confs else np.ones(n)
-    bounce_legs(W, np.minimum(drop * (1.0 + 0.8 * hidden), 0.22 * legs_len))
+    # creator emotes bounce ~2x more than our copy of the video (hip dip per step 0.08 vs 0.03-0.04 leg,
+    # measured on 263 emotes): animators exaggerate the knee bounce, and short Roblox legs hide it
+    bounce_legs(W, np.minimum(drop * np.maximum(BOUNCE_GAIN, 1.0 + 0.8 * hidden), BOUNCE_CAP * legs_len))
     return info
 
 
@@ -262,11 +269,23 @@ def bounce_legs(W: np.ndarray, drop: np.ndarray) -> None:
     up = np.array([0, 0, 1.0])
     rel = {s: W[:, LEGS[s][2]] - W[:, LEGS[s][0]] for s in LEGS}
     support = np.minimum(rel["L"][:, 2], rel["R"][:, 2])
+    legl = float(np.median([np.linalg.norm(W[:, LEGS[s][1]] - W[:, LEGS[s][0]], axis=1).mean()
+                            + np.linalg.norm(W[:, LEGS[s][2]] - W[:, LEGS[s][1]], axis=1).mean() for s in LEGS]))
+    # creator emotes: the standing knee dips while the other foot steps (hip bob per step 0.08 leg)
+    if STEP_BOB > 0:
+        free = np.abs(rel["L"][:, 2] - rel["R"][:, 2]) / max(legl, 1e-6)
+        bob = np.clip(free / 0.12, 0, 1)
+        k = 3
+        bob = np.convolve(np.pad(bob, k, mode="edge"), np.ones(2 * k + 1) / (2 * k + 1), mode="valid")
+        drop = drop + STEP_BOB * legl * bob
     for side, (hp, kn, an, he, to) in LEGS.items():
         L1 = float(np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1)))
         L2 = float(np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1)))
         H = 0.97 * (L1 + L2)
         lift = rel[side][:, 2] - support                       # 0 for the standing foot
+        # tiny foot lifts (tracking noise / shuffles) stay on the floor, real steps go a bit higher
+        thr = MICRO_LIFT * (L1 + L2)
+        lift = np.where(lift < thr, lift * np.clip(lift / max(thr, 1e-6), 0, 1), lift) * LIFT_GAIN
         tz = -(H - drop) + lift
         hor = rel[side].copy(); hor[:, 2] = 0
         maxh = np.sqrt(np.maximum((0.995 * (L1 + L2)) ** 2 - tz ** 2, 0))
@@ -559,6 +578,7 @@ def turn_mode(W: np.ndarray) -> list:
         # support foot: the one that is lower (standing) at the start of the turn
         Li = L_all[i]
         support = 27 if Li[27, 2] <= Li[28, 2] else 28
+        base_z = float(np.median([((L_all[k][23] + L_all[k][24]) / 2)[2] for k in range(a0, b0 + 1)]))
         for k in range(a0, b0 + 1):
             L = L_all[k]
             if k < i:
@@ -574,7 +594,7 @@ def turn_mode(W: np.ndarray) -> list:
                 u = (k - i) / max(1, j - i)
                 phase = ("turn", u)
                 yaw = (Us[i] + tot * _ease5(u)) * SPIN_EASE + Us[k] * (1 - SPIN_EASE)
-            P = spin_pose(L, phase, support, tot)
+            P = spin_pose(L, phase, support, tot, base_z)
             W[k] = rotz(L * (1 - w) + P * w, yaw)
             if w > 0.5:
                 SPIN_MASK[k] = True
@@ -583,7 +603,7 @@ def turn_mode(W: np.ndarray) -> list:
     return out
 
 
-def spin_pose(L: np.ndarray, phase, support: int, total: float) -> np.ndarray:
+def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None) -> np.ndarray:
     """One frame of a pro-style turn in the local frame (hips on +-x, facing +y, z up).
     phase = ("prep"|"turn"|"land", 0..1)."""
     P = L.copy()
@@ -601,7 +621,8 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float) -> np.ndarray:
     else:
         dip = SPIN_SOFT * leg + (SPIN_PREP * 0.6 - SPIN_SOFT) * leg * math.sin(math.pi * u)
     stand = floor + 0.985 * leg
-    target_hip_z = min(hip[2], stand) - dip
+    ref_z = min(stand, base_z) if base_z is not None else stand   # the dancer's own height around the turn
+    target_hip_z = ref_z - dip
     dz = target_hip_z - hip[2]
     upper = [k for k in range(33) if k not in (25, 26, 27, 28, 29, 30, 31, 32)]
     P[upper, 2] += dz
