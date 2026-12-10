@@ -257,6 +257,13 @@ def legs_from_view(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, sway: float) 
                 + np.stack([rel[:, 0], np.zeros(n), np.zeros(n)], 1)
                 + f * 0.03 - up * (leg * 0.985 - drop[:, None]))
         foot[:, 2] = np.minimum(foot[:, 2], W[:, hp, 2] - 0.35 * leg)   # never fold completely
+        # a foot at the bottom edge of the picture is still seen sideways: its stance width (a wide squat!)
+        # comes from the picture, not from the narrow default
+        ay, ax = I[:, an, 1], I[:, an, 0]
+        wp = np.clip((1.06 - ay) / 0.05, 0, 1) * ((ax > 0.02) & (ax < 0.98)) * (I[:, an, 3] > 0.2)
+        wp = smooth(wp.astype(float), 3)
+        x_pic = W[:, hp, 0] - (px[:, an, 0] - px[:, hp, 0]) * mpp
+        foot[:, 0] = foot[:, 0] * (1 - wp) + x_pic * wp
         pole = f + side_ax * sgn * 0.25                                  # knees forward, a little outward
         knee, ank = _ik_knee(W[:, hp], foot, L1, L2, pole)
         # thighs: follow the video while the knee is visible
