@@ -1,0 +1,68 @@
+{
+ "tanggal": "2026-12-10",
+ "dibuat": "2026-12-10 09:19 WIB",
+ "hashtags": [
+  "dancechallenge",
+  "dancetrend",
+  "trenddance",
+  "tiktokdance",
+  "jedagjedug"
+ ],
+ "items": [
+  {
+   "id": "7717201292069735688",
+   "url": "https://www.tiktok.com/@myminegwhh1/video/7717201292069735688",
+   "author": "myminegwhh1",
+   "desc": "trend lama!! #fyp #dance #masukberandamuu #anjani #dancechallenge ",
+   "music": "suara asli - @vii",
+   "music_author": "@vii",
+   "plays": 8381,
+   "likes": 1245,
+   "created": "2026-12-09T07:22:32+00:00",
+   "duration": 15.0,
+   "sound_key": "suaraasliviivii",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 1,
+   "frame_terlihat": 0.75,
+   "cover": "trends/covers/7717201292069735688.jpg"
+  },
+  {
+   "id": "7717464896669093128",
+   "url": "https://www.tiktok.com/@hi_eeemily/video/7717464896669093128",
+   "author": "hi_eeemily",
+   "desc": "With @Beichan🫠 @DAIANA #fyp #dancechallenge #dance #dancecover ",
+   "music": "original sound",
+   "music_author": "neverbadagain",
+   "plays": 289,
+   "likes": 41,
+   "created": "2026-12-10T00:25:32+00:00",
+   "duration": 13.0,
+   "sound_key": "originalsoundneverbadagain",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7717464896669093128.jpg"
+  }
+ ],
+ "ditolak": [
+  {
+   "url": "https://www.tiktok.com/@bungeoppangyummy/video/7716053178613091591",
+   "alasan": "video kolase/layar terbagi (grid 6.4)"
+  },
+  {
+   "url": "https://www.tiktok.com/@ellaa_jju/video/7715784113889758472",
+   "alasan": "badan terlihat jelas hanya di 25% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@rainamelvoka/video/7714006934730411282",
+   "alasan": "video kolase/layar terbagi (grid 5.9)"
+  },
+  {
+   "url": "https://www.tiktok.com/@userp652669/video/7717005158244306177",
+   "alasan": "badan terlihat jelas hanya di 17% frame"
+  }
+ ],
+ "kandidat": 15
+}
