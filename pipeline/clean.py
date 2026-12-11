@@ -95,6 +95,13 @@ SPIN_STEPS_MAX = float(os.environ.get("ORNA_SPIN_STEPS_MAX", "540"))
 SPIN_STEPS_DEG = float(os.environ.get("ORNA_SPIN_STEPS_DEG", "45"))     # one step per ~45 deg of turn (each foot every ~90 deg)
 SPIN_STEPS_LIFT = float(os.environ.get("ORNA_SPIN_STEPS_LIFT", "0.12"))  # step height, x leg length
 SPIN_STEPS_WIDTH = float(os.environ.get("ORNA_SPIN_STEPS_WIDTH", "1.1"))  # stance width, x hip width
+SPIN_READ_VIS = float(os.environ.get("ORNA_SPIN_READ_VIS", "0.5"))    # feet visible enough to read steps
+SPIN_READ_MOVE = float(os.environ.get("ORNA_SPIN_READ_MOVE", "4.0"))  # % torso length per frame = a moving foot
+SPIN_READ = os.environ.get("ORNA_SPIN_READ", "1") == "1"
+SPIN_SWIVEL = os.environ.get("ORNA_SPIN_SWIVEL", "1") == "1"
+SPIN_SHUFFLE_LIFT = float(os.environ.get("ORNA_SPIN_SHUFFLE_LIFT", "0.35"))   # swivel-on-the-spot: low shuffles
+SPIN_STEP_MAXROT = float(os.environ.get("ORNA_SPIN_STEP_MAXROT", "100"))   # most a planted foot may turn under the body
+_ASPECT = 0.5625
 SPIN_PADDLE_GAP = float(os.environ.get("ORNA_SPIN_PADDLE_GAP", "0.30"))
 SPIN_PADDLE_LIFT = float(os.environ.get("ORNA_SPIN_PADDLE_LIFT", "0.05"))
 SPIN_FLOOR_FIX = os.environ.get("ORNA_SPIN_FLOOR_FIX", "1") == "1"
@@ -919,7 +926,115 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
     W[a0:b0 + 1][:, upper] += d[:, None, :]
 
 
-def _step_turn(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, total_deg: float) -> np.ndarray:
+def _read_turn_steps(I, a: int, b: int):
+    """Read from the picture how the dancer turns: which foot moves when.
+    Returns (kind, events): kind 'steps' (both feet step, alternately), 'pivot' (one foot stays
+    put the whole turn) or None (feet not readable: hidden, blurred); events = [(ankle, s0, s1)]."""
+    if I is None or b - a < 6:
+        return None, []
+    P = I[a:b + 1, :, :2].astype(float).copy(); P[..., 0] *= _ASPECT
+    vis = I[a:b + 1, [27, 28], 3]
+    if float(vis.mean()) < SPIN_READ_VIS:
+        return None, []
+    Pall = I[:, :, :2].astype(float).copy(); Pall[..., 0] *= _ASPECT
+    tp = float(np.median(np.linalg.norm((Pall[:, 11] + Pall[:, 12]) / 2 - (Pall[:, 23] + Pall[:, 24]) / 2, axis=1)))
+    ev, frac = [], {}
+    for an in (27, 28):
+        v = np.linalg.norm(np.diff(P[:, an], axis=0), axis=1) / max(tp, 1e-6) * 100
+        v = np.convolve(np.pad(v, 1, mode="edge"), np.ones(3) / 3, mode="valid")
+        mv = v > SPIN_READ_MOVE
+        # close 1-2 frame gaps, drop 1-2 frame blips
+        k = 0; n = len(mv)
+        while k < n:
+            e = k
+            while e < n and mv[e] == mv[k]:
+                e += 1
+            if not mv[k] and 0 < k and e < n and e - k <= 2:
+                mv[k:e] = True
+            k = e
+        k = 0
+        while k < n:
+            e = k
+            while e < n and mv[e] == mv[k]:
+                e += 1
+            if mv[k]:
+                if e - k >= 3:
+                    ev.append((an, a + k, a + e))
+                else:
+                    mv[k:e] = False
+            k = e
+        frac[an] = float(mv.mean())
+    lo, hi = min(frac.values()), max(frac.values())          # fraction of the turn each foot moves
+    if hi <= 0.25:
+        # both feet (almost) still: the dancer swivels round on the spot - tiny shuffles, feet low
+        return "shuffle", []
+    if lo <= 0.45 and hi >= 0.85:
+        # one foot stays, the other circles round it the whole time: a pivot turn
+        return "pivot", ev
+    if not any(e[0] == 27 for e in ev) or not any(e[0] == 28 for e in ev):
+        return ("pivot" if hi >= 0.6 else "shuffle"), ev
+    return "steps", sorted(ev, key=lambda e: e[1])
+
+
+def _tidy_steps(events: list, psi: np.ndarray, i: int, j: int, support: int) -> list:
+    """Make the video's step timing physically possible:
+    - one foot at a time (an overlapping second step starts when the first lands);
+    - no foot stays planted while the body turns more than SPIN_STEP_MAXROT: a small extra step is put
+      in (dancers shuffle there too, it is just too small or blurred to see)."""
+    ev = sorted(events, key=lambda e: e[1])
+    out = []
+    for an, s0, s1 in ev:
+        if out and out[-1][0] != an and s0 < out[-1][2]:
+            s0 = out[-1][2]
+        if out and out[-1][0] == an and s0 <= out[-1][2]:
+            out[-1] = (an, out[-1][1], max(out[-1][2], s1)); continue
+        if s1 - s0 >= 3:
+            out.append((an, s0, s1))
+    lim = math.radians(SPIN_STEP_MAXROT)
+    for _ in range(12):
+        added = False
+        for an in (27, 28):
+            mine = [e for e in out if e[0] == an]
+            t0 = i
+            for e in mine + [(an, j + 1, j + 1)]:
+                if abs(psi[min(e[1], j)] - psi[t0]) > lim:
+                    # first frame after t0 where the turn passes ~90 deg, in a gap of the other foot
+                    tgt = psi[t0] + math.copysign(math.radians(SPIN_STEPS_DEG * 2), psi[min(e[1], j)] - psi[t0])
+                    k = t0 + 1
+                    while k < min(e[1], j) and abs(psi[k] - psi[t0]) < abs(tgt - psi[t0]):
+                        k += 1
+                    L_ = 6
+                    busy = lambda a_, b_: any(o[0] != an and o[1] < b_ and a_ < o[2] for o in out)
+                    k0 = k
+                    while k0 + L_ <= j and busy(k0, k0 + L_):
+                        k0 += 1
+                    if k0 + L_ <= j and k0 < e[1]:
+                        out.append((an, k0, k0 + L_)); added = True
+                    break
+                t0 = e[2]
+            if added:
+                break
+        out.sort(key=lambda e: e[1])
+        if not added:
+            break
+    return out
+
+
+def _steps_ok(events: list, psi: np.ndarray, i: int, j: int) -> bool:
+    """Video step timing is used only if no single step and no planted spell turns the body more than
+    SPIN_STEP_MAXROT (beyond that the dancer really pivots, and a held foot crosses the legs)."""
+    lim = math.radians(SPIN_STEP_MAXROT)
+    for an in (27, 28):
+        t0 = i
+        for e in [e for e in events if e[0] == an] + [(an, j, j)]:
+            if abs(psi[min(e[1], j)] - psi[t0]) > lim or abs(psi[min(e[2], j)] - psi[min(e[1], j)]) > lim:
+                return False
+            t0 = min(e[2], j)
+    return True
+
+
+def _step_turn(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, total_deg: float,
+               events: list | None = None, lift_scale: float = 1.0) -> np.ndarray:
     """How most people turn in a TikTok dance: small steps, left-right-left, while the body comes round -
     not a spin on one foot. Each foot in turn is lifted and set down again further round, the other one
     stays planted. The last step of each foot lands where the video foot lands after the turn.
@@ -947,39 +1062,65 @@ def _step_turn(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, to
             side = float(np.sign(rz(W[i, legs[an][0]] - hc[i], -psi[i])[0]))
         stance[an] = np.array([side * max(abs(off[0]), 0.5 * hipw * SPIN_STEPS_WIDTH), 0.0, 0.0])
     zfloor = {an: float(W[i, an, 2]) for an in legs}
-    nst = max(2, int(round(abs(total_deg) / SPIN_STEPS_DEG)))
-    bnd = np.linspace(i, j, nst + 1)
-    free = 28 if support == 27 else 27
-    order = [free if m % 2 == 0 else support for m in range(nst)]
-    last = {an: max([m for m in range(nst) if order[m] == an], default=-1) for an in legs}
+    events = [(an, max(i, s0), min(j, s1)) for an, s0, s1 in (events or []) if min(j, s1) - max(i, s0) >= 2]
+    first_foot = events[0][0] if events else None
+    events = _tidy_steps(events, psi, i, j, support) if events else []
+    if events and not _steps_ok(events, psi, i, j):
+        events = []                       # the video timing would wind the legs up: even steps instead
+    if not events and first_foot is not None:
+        support = 27 if first_foot == 28 else 28     # the foot that moves first in the video steps first
+    if not events:
+        free = 28 if support == 27 else 27
+        # feet not readable: even left-right steps, one per ~SPIN_STEPS_DEG
+        nst = max(2, int(round(abs(total_deg) / SPIN_STEPS_DEG)))
+        bnd = np.linspace(i, j, nst + 1)
+        events = [(free if m % 2 == 0 else support, int(round(bnd[m])), int(round(bnd[m + 1]))) for m in range(nst)]
+    if os.environ.get("ORNA_DEBUG_CTR"):
+        print("STEPS_TIDY", i, j, [(e[0], e[1], e[2], round(float(np.degrees(psi[min(e[2], j)] - psi[i])))) for e in events])
+    last = {an: max([q for q, e in enumerate(events) if e[0] == an], default=-1) for an in legs}
     pos = {an: W[i, an].copy() for an in legs}
-    yaw = {an: psi[i] for an in legs}
+    off = {an: 0.0 for an in legs}                     # foot yaw relative to the body
     path = {an: np.zeros((j - i + 1, 3)) for an in legs}
     fyaw = {an: np.zeros(j - i + 1) for an in legs}
     lift = {an: np.zeros(j - i + 1) for an in legs}
-    for m in range(nst):
-        mv = order[m]; s0 = int(round(bnd[m])); s1 = int(round(bnd[m + 1]))
-        if m == last[mv]:
-            tgt = W[b0, mv].copy(); ty = psi[b0]          # last step: where the video foot lands
-        else:
-            tgt = hc[s1] + rz(stance[mv], psi[s1]); tgt[2] = zfloor[mv]; ty = psi[s1]
-        for t in range(s0, s1 + 1):
-            u = (t - s0) / max(1, s1 - s0)
-            v = float(np.clip((u - 0.1) / 0.8, 0, 1)); v = v * v * (3 - 2 * v)
-            for an in legs:
-                if an == mv:
-                    path[an][t - i] = pos[an] * (1 - v) + tgt * v
-                    fyaw[an][t - i] = yaw[an] * (1 - v) + ty * v
-                    lift[an][t - i] = SPIN_STEPS_LIFT * sum(Ls[an]) * math.sin(math.pi * u)
+    cur = {an: None for an in legs}                    # running step: (s0, s1, start, target, off0, off1)
+    for t in range(i, j + 1):
+        moving = []
+        for an in legs:
+            if cur[an] is None:
+                for q, (fa, s0, s1) in enumerate(events):
+                    if fa == an and s0 == t:
+                        if q == last[an]:
+                            tgt = W[b0, an].copy()                   # last step: where the video foot lands
+                            o1 = float(np.angle(np.exp(1j * (psi[b0] - psi[s1]))))
+                        else:
+                            tgt = hc[s1] + rz(stance[an], psi[s1]); tgt[2] = zfloor[an]; o1 = 0.0
+                        cur[an] = (s0, s1, pos[an].copy(), tgt, off[an], o1)
+            if cur[an] is not None:
+                s0, s1, st0, tgt, o0, o1 = cur[an]
+                u = (t - s0) / max(1, s1 - s0)
+                v = float(np.clip((u - 0.1) / 0.8, 0, 1)); v = v * v * (3 - 2 * v)
+                path[an][t - i] = st0 * (1 - v) + tgt * v
+                fyaw[an][t - i] = psi[t] + o0 * (1 - v) + o1 * v
+                lift[an][t - i] = SPIN_STEPS_LIFT * lift_scale * sum(Ls[an]) * math.sin(math.pi * u)
+                moving.append(an)
+                if t >= s1:
+                    pos[an] = tgt; off[an] = o1; cur[an] = None
+            else:
+                path[an][t - i] = pos[an]
+                if SPIN_SWIVEL:
+                    # a planted foot swivels on its ball with the body (held still, the leg wound up)
+                    fyaw[an][t - i] = psi[t] + off[an]
                 else:
-                    path[an][t - i] = pos[an]; fyaw[an][t - i] = yaw[an]; lift[an][t - i] = 0.0
-            sup[t] = 27 if mv == 28 else 28
-        pos[mv] = tgt; yaw[mv] = ty
+                    fyaw[an][t - i] = psi[i] + off[an] if t == i else fyaw[an][t - i - 1]
+        sup[t] = 55 if not moving else (0 if len(moving) == 2 else (27 if moving[0] == 28 else 28))
+    yaw = {an: fyaw[an][-1] for an in legs}
+    psi_end = psi[j]
     # after the turn the feet stay where they landed while the body settles (landing blend)
     rng = list(range(i, b0 + 1))
     for an, (hp, kn, he, to) in legs.items():
         A = np.array([path[an][t - i] if t <= j else pos[an] for t in rng])
-        Y = np.array([fyaw[an][t - i] if t <= j else yaw[an] for t in rng])
+        Y = np.array([fyaw[an][t - i] if t <= j else yaw[an] + (psi[t] - psi_end if SPIN_SWIVEL else 0.0) for t in rng])
         Z = np.array([lift[an][t - i] if t <= j else 0.0 for t in rng])
         A[:, 2] += Z
         # forward of the body (perpendicular to the hips), knees bend that way and a little out
@@ -1180,10 +1321,14 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
             am_ = (I[:, 27, :2] + I[:, 28, :2]) / 2
             tp_ = np.median(np.linalg.norm((I[:, 11, :2] + I[:, 12, :2]) / 2 - (I[:, 23, :2] + I[:, 24, :2]) / 2, axis=1))
             travel_t = float(np.linalg.norm(am_[b0] - am_[a0]) / max(tp_, 1e-6))
+        kind_, events_ = _read_turn_steps(I, i, j) if SPIN_READ else (None, [])
         step_turn = (SPIN_SMALL_STYLE == "steps" and abs(np.degrees(tot)) <= SPIN_STEPS_MAX
-                     and travel_t <= SPIN_CENTER_TRAVEL)
+                     and travel_t <= SPIN_CENTER_TRAVEL and kind_ != "pivot")
+        if os.environ.get("ORNA_DEBUG_CTR"):
+            print("TURN_READ", i, j, round(float(np.degrees(tot))), kind_, events_)
         if step_turn:
-            sp_ = _step_turn(W, a0, i, j, b0, support, float(np.degrees(tot)))
+            sp_ = _step_turn(W, a0, i, j, b0, support, float(np.degrees(tot)), events_ if kind_ == "steps" else None,
+                             lift_scale=SPIN_SHUFFLE_LIFT if kind_ == "shuffle" else 1.0)
             for k in range(i, j + 1):
                 if SPIN_MASK[k]:
                     SPIN_SUP[k] = sp_[k] if sp_[k] else SPIN_SUP[k]
@@ -1456,6 +1601,8 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     SPIN_MASK = np.zeros(len(W), bool)
     SPIN_SUP = np.zeros(len(W), np.int16)
     turns = repair_turns(W, depthf, st.kedalaman)
+    global _ASPECT
+    _ASPECT = Wd / max(Hd, 1)
     turn_steps = turn_mode(W, I)
     if os.environ.get("ORNA_DEBUG_CTR"):
         print("CTR_after_turn_mode", np.round(((W[:, 23, 0] + W[:, 24, 0]) / 2)[80:125:4], 2), np.round(W[80:125:4, 28, 0], 2))

@@ -1130,7 +1130,7 @@ def foot_contacts(W, I=None, aspect: float = 0.5625) -> np.ndarray:
     if sup is not None and len(sup) == n:
         for j, an in ((0, 27), (1, 28)):
             m_ = sup > 0
-            c[m_, j] = (sup[m_] == an)
+            c[m_, j] = (sup[m_] == an) | (sup[m_] == 55)    # 55 = both feet planted (step turn)
     # remove flicker: a contact/lift must last at least CONTACT_MIN frames (a 3-6 frame gap became a
     # 2-3 key 'step' arc: the knee snapped up 30-40 deg and back)
     out = c.copy()
