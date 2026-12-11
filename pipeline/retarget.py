@@ -1730,6 +1730,8 @@ def mesh_check(arm, sc) -> dict:
             for b in Bn:
                 if b in MB.parts and ta.overlap(MB.tree(*MB.merged([b]))):
                     k = f"{A[0]}~{b}"; hits[k] = hits.get(k, 0) + 1
+                    if os.environ.get("ORNA_DEBUG_MESH"):
+                        print("MESH_HIT", f, k)
     bad = round(100 * max(hits.values()) / n, 1) if hits else 0.0
     return {"persen": bad, "detail": {k: round(100 * v / n, 1) for k, v in sorted(hits.items(), key=lambda kv: -kv[1])[:6]}}
 
@@ -2833,6 +2835,10 @@ def validate(arm, sc) -> tuple[dict, np.ndarray, list[str]]:
     tails = pos[:, :, 3:]
     speed = max(np.linalg.norm(np.diff(heads, axis=0), axis=2).max(),
                 np.linalg.norm(np.diff(tails, axis=0), axis=2).max()) if len(heads) > 1 else 0.0
+    if os.environ.get("ORNA_DEBUG_SPEED") and len(heads) > 1:
+        vv = np.maximum(np.linalg.norm(np.diff(heads, axis=0), axis=2), np.linalg.norm(np.diff(tails, axis=0), axis=2))
+        for fi, pi in zip(*np.unravel_index(np.argsort(vv, axis=None)[::-1][:6], vv.shape)):
+            print("SPEED_TOP", int(fi), names[pi], round(float(vv[fi, pi]), 3))
     root_i = names.index("LowerTorso")
     drift = np.linalg.norm(heads[:, root_i] - heads[0, root_i], axis=1).max()
     seam = max(min(a := math.degrees(first_q[n].rotation_difference(last_q[n]).angle), 360 - a) for n in names)

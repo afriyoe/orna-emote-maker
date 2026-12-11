@@ -97,11 +97,18 @@ SPIN_KEEP_VIDEO = os.environ.get("ORNA_SPIN_KEEP_VIDEO", "1") == "1"
 SPIN_KEEP_MIN_S = float(os.environ.get("ORNA_SPIN_KEEP_MIN_S", "1.5"))
 SPIN_STEPIFY = os.environ.get("ORNA_SPIN_STEPIFY", "1") == "1"
 SPIN_STEP_LIFT = float(os.environ.get("ORNA_SPIN_STEP_LIFT", "0.18"))
-SPIN_CENTER = float(os.environ.get("ORNA_SPIN_CENTER", "0"))
+SPIN_CENTER = float(os.environ.get("ORNA_SPIN_CENTER", "1"))
 SPIN_CENTER_MAX = float(os.environ.get("ORNA_SPIN_CENTER_MAX", "0.45"))
 SPIN_CENTER_RAMP = int(os.environ.get("ORNA_SPIN_CENTER_RAMP", "12"))
 SPIN_CENTER_STEP = float(os.environ.get("ORNA_SPIN_CENTER_STEP", "0.025"))
-SPIN_CENTER_FREE = os.environ.get("ORNA_SPIN_CENTER_FREE", "1") == "1"
+SPIN_CENTER_MID = os.environ.get("ORNA_SPIN_CENTER_MID", "1") == "1"
+SPIN_CENTER_TRAVEL = float(os.environ.get("ORNA_SPIN_CENTER_TRAVEL", "1.2"))
+SPIN_ARMS_DEG = float(os.environ.get("ORNA_SPIN_ARMS_DEG", "11"))
+SPIN_ARMS_MIN = float(os.environ.get("ORNA_SPIN_ARMS_MIN", "0.7"))
+SPIN_ARMS_MIN_TURN = float(os.environ.get("ORNA_SPIN_ARMS_MIN_TURN", "900"))   # only long multi-turns
+SPIN_STEP_CLEAR = float(os.environ.get("ORNA_SPIN_STEP_CLEAR", "0.5"))
+SPIN_KNEE_OUT = float(os.environ.get("ORNA_SPIN_KNEE_OUT", "0.35"))
+SPIN_CENTER_FREE = os.environ.get("ORNA_SPIN_CENTER_FREE", "0") == "1"
 SPIN_STEP_DEG = float(os.environ.get("ORNA_SPIN_STEP_DEG", "120"))
 SPIN_EASE = float(os.environ.get("ORNA_SPIN_EASE", "0.15"))       # 0 = video turn timing, 1 = animator easing
 SPIN_TURNOUT = float(os.environ.get("ORNA_SPIN_TURNOUT", "0.25"))  # passe knee opens sideways
@@ -816,7 +823,13 @@ def repair_turns(W: np.ndarray, depthf: np.ndarray, base_depth: float) -> list[d
     return merged
 
 
-def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, piv_w: np.ndarray) -> None:
+def _SP_FREE_VIDEO_set(v: float) -> None:
+    global _SP_FREE_VIDEO
+    _SP_FREE_VIDEO = v
+
+
+def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, piv_w: np.ndarray,
+                       free_vid: np.ndarray | None = None) -> None:
     """A dancer turning on one foot balances over it: the standing hip comes over the pivot foot during
     the prep (a weight shift) and goes back on landing. Held where it was, the hips hung up to 0.4 m
     beside the pivot and the standing leg slanted 25 deg - the body looked like it was falling."""
@@ -833,7 +846,10 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
             w = 1.0
             e = min(k - i, j - k) / 4.0
             wf[k - a0] = min(1.0, e) ** 2 * (3 - 2 * min(1.0, e))
-        off = piv_w[:2] - W[k, hp_s, :2]
+        # the body's centre (mid-hips ~ centre of mass) comes over the pivot foot: it is the turning axis,
+        # so the shift is steady through the turn (the standing hip joint itself circles the axis)
+        ctr = (W[k, 23, :2] + W[k, 24, :2]) / 2 if SPIN_CENTER_MID else W[k, hp_s, :2]
+        off = piv_w[:2] - ctr
         nl = float(np.linalg.norm(off))
         if nl > SPIN_CENTER_MAX:
             off = off * (SPIN_CENTER_MAX / nl)
@@ -853,8 +869,11 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
             ok = True
             for an in (27, 28):
                 hp = 23 if an == 27 else 24
-                fa = W[a0 + k, an] + (d[k] * sc * wf[k] if (an != support and SPIN_CENTER_FREE) else 0)
-                if np.linalg.norm(W[a0 + k, hp] + d[k] * sc - fa) > 0.97 * sum(Ls[an]):
+                wfk = wf[k] * (1.0 if SPIN_CENTER_FREE else (free_vid[a0 + k] if free_vid is not None else 0.0))
+                fa = W[a0 + k, an] + (d[k] * sc * wfk if an != support else 0)
+                # never further than 0.97 leg - or than it already was (a tall standing leg is ~0.98)
+                lim = max(0.97 * sum(Ls[an]), float(np.linalg.norm(W[a0 + k, hp] - W[a0 + k, an])) + 1e-4)
+                if np.linalg.norm(W[a0 + k, hp] + d[k] * sc - fa) > lim:
                     ok = False
             if ok:
                 lo = sc
@@ -862,6 +881,8 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
                     break
             else:
                 hi = sc
+        if os.environ.get("ORNA_DEBUG_CTR") and k % 4 == 0:
+            print("CTR_k", a0 + k, round(lo, 2), [round(float(np.linalg.norm(W[a0 + k, 23 if an == 27 else 24] + d[k] - W[a0 + k, an])) / sum(Ls[an]), 2) for an in (27, 28)])
         d[k] *= lo
     # gentle: limit how fast the hips shift (the speed check is < 1 stud/frame for every part)
     for k in range(1, len(d)):
@@ -876,11 +897,14 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
         hp = 23 if an == 27 else 24; kn = an - 2
         L1, L2 = Ls[an]
         hnew = W[a0:b0 + 1, hp] + d
-        if an != support and SPIN_CENTER_FREE:
+        if an != support and (SPIN_CENTER_FREE or free_vid is not None):
             # the free foot, in the air or only tapping during the turn, travels with the body
             # (planted before and after the turn, it stays)
+            # a free leg copied from the video was placed for the old hip spot: it moves with the body;
+            # a paddle foot is placed beside the pivot and stays
+            wfree = wf if SPIN_CENTER_FREE else wf * (free_vid[a0:b0 + 1] if free_vid is not None else 0)
             for idx in (an, an + 2, an + 4, kn):
-                W[a0:b0 + 1, idx] += d * wf[:, None]
+                W[a0:b0 + 1, idx] += d * wfree[:, None]
         pole = W[a0:b0 + 1, kn] - (W[a0:b0 + 1, hp] + W[a0:b0 + 1, an]) / 2 + np.array([0, 0.05, 0])
         knee, ank = _ik_knee(hnew, W[a0:b0 + 1, an], L1, L2, pole)
         dd = ank - W[a0:b0 + 1, an]
@@ -906,7 +930,7 @@ def _stepify_free_foot(W: np.ndarray, i: int, j: int, an: int, total_deg: float)
         return                     # the video's raised leg (kick / passe) is kept as it is
     newp = path.copy()
     piv = W[i:j + 1, 55 - an]                  # the other ankle (27 <-> 28)
-    gap = SPIN_PADDLE_GAP * (L1 + L2) * 0.5
+    gap = SPIN_PADDLE_GAP * (L1 + L2) * SPIN_STEP_CLEAR
     bounds = np.linspace(0, n_ - 1, steps + 1).round().astype(int)
     for s0, s1 in zip(bounds[:-1], bounds[1:]):
         m = s1 - s0
@@ -1008,6 +1032,7 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
         # the pivot foot stays where it stood before the turn (in the world, the body is held in place
         # during the turn): only the body turns over it. Moving it under the hips made it slide.
         piv_w = rotz(L_all[a0], Us[a0])[support].copy()
+        free_vid = np.ones(b0 - a0 + 1)
         for k in range(a0, b0 + 1):
             L = L_all[k]
             if k < i:
@@ -1025,7 +1050,9 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
                 yaw = (Us[i] + tot * _ease5(u)) * SPIN_EASE + Us[k] * (1 - SPIN_EASE)
             yaw_k = yaw
             piv_local = rotz(piv_w[None, :], -yaw_k)[0] if SPIN_PIVOT_FIX else None
+            _SP_FREE_VIDEO_set(1.0)
             P = spin_pose(L, phase, support, tot, base_z, keep, piv_local, floor_z)
+            free_vid[k - a0] = _SP_FREE_VIDEO
             Wk = L * (1 - w) + P * w
             if k > j and SPIN_LAND_STEP > 0:
                 # landing: the pivot foot moves from the pivot spot back to where the video has it -
@@ -1040,17 +1067,51 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
                         Wk[idx, 2] += lift
                     Wk[support - 2, 2] += 0.6 * lift
                     Wk[support - 2, 1] += 0.3 * lift
+            if phase[0] == "turn" and SPIN_ARMS_DEG > 0:
+                # fast spins: the dancer pulls the arms in (hands far out at that speed also break
+                # Roblox's 1 stud/frame limit)
+                om = abs(math.degrees(tot)) / max(1, j - i)
+                if os.environ.get("ORNA_DEBUG_CTR") and k == i:
+                    print("ARMS_OM", i, j, round(float(math.degrees(tot))), round(om, 2))
+                if om > SPIN_ARMS_DEG and abs(math.degrees(tot)) >= SPIN_ARMS_MIN_TURN:
+                    env = min(1.0, phase[1] / 0.15, (1 - phase[1]) / 0.15)
+                    env = env * env * (3 - 2 * env)
+                    sc_ = 1.0 - (1.0 - max(SPIN_ARMS_MIN, SPIN_ARMS_DEG / om)) * env
+                    hc_ = (Wk[23] + Wk[24]) / 2
+                    for sh_i, chain in ((11, (13, 15, 17, 19, 21)), (12, (14, 16, 18, 20, 22))):
+                        for idx in chain:
+                            Wk[idx, :2] = Wk[sh_i, :2] + (Wk[idx, :2] - Wk[sh_i, :2]) * sc_ \
+                                + (hc_[:2] - Wk[sh_i, :2]) * (1 - sc_) * 0.5
             W[k] = rotz(Wk, yaw)
             if w > 0.5:
                 SPIN_MASK[k] = True
                 SPIN_SUP[k] = support
-        if SPIN_CENTER > 0 and SPIN_PIVOT_FIX and abs(np.degrees(tot)) <= 540:
-            _center_over_pivot(W, a0, i, j, b0, support, piv_w)
+        travel_t = 0.0
+        if I is not None:
+            # how far the dancer walks during the turn, in torso lengths (picture): a turn danced while
+            # travelling is not balanced over one standing spot
+            am_ = (I[:, 27, :2] + I[:, 28, :2]) / 2
+            tp_ = np.median(np.linalg.norm((I[:, 11, :2] + I[:, 12, :2]) / 2 - (I[:, 23, :2] + I[:, 24, :2]) / 2, axis=1))
+            travel_t = float(np.linalg.norm(am_[b0] - am_[a0]) / max(tp_, 1e-6))
+        if SPIN_CENTER > 0 and SPIN_PIVOT_FIX and abs(np.degrees(tot)) <= 540 and travel_t <= SPIN_CENTER_TRAVEL:
+            fv = np.ones(len(W)); fv[a0:b0 + 1] = free_vid
+            if len(fv) > 5:
+                fv = np.convolve(np.pad(fv, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+            _center_over_pivot(W, a0, i, j, b0, support, piv_w, fv)
+            if os.environ.get("ORNA_DEBUG_CTR"):
+                _tr = None
+                if I is not None:
+                    _am = (I[:, 27, :2] + I[:, 28, :2]) / 2; _tp = np.median(np.linalg.norm((I[:, 11, :2] + I[:, 12, :2]) / 2 - (I[:, 23, :2] + I[:, 24, :2]) / 2, axis=1))
+                    _tr = round(float(np.linalg.norm(_am[b0] - _am[a0]) / max(_tp, 1e-6)), 2)
+                print("CTR_turn", a0, i, j, b0, support, round(float(np.degrees(tot)), 0), "travel", _tr, np.round(piv_w, 2), np.round(((W[a0:b0+1, 23, 0] + W[a0:b0+1, 24, 0]) / 2)[::3], 2))
         if SPIN_STYLE == "paddle" and SPIN_STEPIFY and abs(np.degrees(tot)) <= 540:
             _stepify_free_foot(W, i, j, 28 if support == 27 else 27, total_deg=abs(np.degrees(tot)))
         out.append({"start_s": round(i / FPS, 2), "end_s": round(j / FPS, 2),
                     "turn_deg": int(round(np.degrees(tot))), "kaki_tumpu": "kiri" if support == 27 else "kanan"})
     return out
+
+
+_SP_FREE_VIDEO = 1.0
 
 
 def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | None = None, keep: float = 0.0, piv: np.ndarray | None = None, floor_fix: float | None = None) -> np.ndarray:
@@ -1131,7 +1192,8 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
                 hv = foot[:2] - hpos[:2]; hl = np.linalg.norm(hv); mx = 0.45 * leg
                 if hl > mx:
                     foot[:2] = hpos[:2] + hv / hl * mx
-            kfwd = np.array([0.0, 1.0, 0.0])
+            ko = SPIN_KNEE_OUT if (kind == "turn" and abs(total) <= math.radians(540)) else 0.0
+            kfwd = np.array([math.copysign(ko, side), 1.0, 0.0])
         else:
             base = np.array([hip[0] + side * SPIN_NARROW, hip[1] + 0.02 * leg, floor])
             # passe: the free foot comes up to the standing knee, knee turned out
@@ -1144,6 +1206,8 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
             vid_lift = (L[an, 2] - vid_floor) / max(leg, 1e-6)
             raised = float(np.clip((vid_lift - 0.12) / 0.10, 0, 1)) * (1.0 if keep > 0 else 0.0)
             paddle_on = SPIN_STYLE == "paddle" and kind == "turn" and raised < 1.0
+            global _SP_FREE_VIDEO
+            _SP_FREE_VIDEO = 0.0 if paddle_on else 1.0
             if paddle_on:
                 # paddle turn (how most people turn on the spot): the free foot stays close beside the
                 # pivot foot, on the side it belongs to, and taps the floor in small steps as the body
@@ -1158,7 +1222,7 @@ def spin_pose(L: np.ndarray, phase, support: int, total: float, base_z: float | 
                 taps = max(2, int(round(2 * abs(total) / (2 * math.pi))))
                 lift = SPIN_PADDLE_LIFT * leg * abs(math.sin(math.pi * taps * min(1.0, max(0.0, u_loc))))
                 foot = np.array([fx, fy, floor + lift])
-                kfwd = np.array([0.15 * sgn_side, 1.0, 0.0])
+                kfwd = np.array([(max(0.15, SPIN_KNEE_OUT) if abs(total) <= math.radians(540) else 0.15) * sgn_side, 1.0, 0.0])
                 passe = 0.0
         d = foot - hpos; dl0 = np.linalg.norm(d)
         dl = min(dl0, leg * 0.999); dn = d / max(dl0, 1e-9)
@@ -1299,6 +1363,8 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     SPIN_SUP = np.zeros(len(W), np.int16)
     turns = repair_turns(W, depthf, st.kedalaman)
     turn_steps = turn_mode(W, I)
+    if os.environ.get("ORNA_DEBUG_CTR"):
+        print("CTR_after_turn_mode", np.round(((W[:, 23, 0] + W[:, 24, 0]) / 2)[80:125:4], 2), np.round(W[80:125:4, 28, 0], 2))
 
     c0, c1, mode = choose_segment(W, st.mulai, st.durasi)
     loop_fit = None
