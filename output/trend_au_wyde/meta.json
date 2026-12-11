@@ -1,0 +1,160 @@
+{
+  "name": "trend_au_wyde",
+  "video": "input/trend_au_wyde.mp4",
+  "created": "2026-12-12 01:03 WIB",
+  "status": "ok",
+  "source_url": "https://www.tiktok.com/@au.wyde/video/7717184169255865607",
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 0.57,
+    "end_s": 9.93,
+    "frames": 281,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.663,
+      "jarak_pose_sesudah": 0.372
+    }
+  },
+  "video_seconds": 11.13,
+  "tracked_ratio": 0.892,
+  "orang_di_video": 3,
+  "lr_swaps_fixed": 0,
+  "depan_belakang_dibalik_frame": 0,
+  "putaran_teknik_dansa": [],
+  "tangan_tertutup_diisi_frame": 22,
+  "kaki_terlihat": {
+    "L": 0.59,
+    "R": 0.71,
+    "naik_turun_cm": 2.6
+  },
+  "kaki_menapak": {
+    "kaki_dipijak_dibetulkan_frame": 6
+  },
+  "badan_putar_dari_gambar": {
+    "bahu_putar_median_derajat": [
+      18.0,
+      23.3
+    ],
+    "pinggul_putar_median_derajat": [
+      12.6,
+      17.9
+    ]
+  },
+  "siku_dibetulkan_frame": 8,
+  "turns_repaired": [],
+  "varian": {
+    "dipilih": "halus",
+    "skor": {
+      "halus": 2.3800000000000003,
+      "asli": 3.74
+    }
+  },
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.33,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.707,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 0
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.844,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": true
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 1.44,
+        "limit": "kecil (telapak menapak diam)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_mesh_persen": {
+        "value": 0.4,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "LeftUpperLeg~RightLowerLeg": 0.4
+        }
+      },
+      "tembus_badan_persen": {
+        "value": 0.0,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "terpelintir_persen": {
+        "value": 0.0,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.0,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "frame_bermasalah_persen": {
+        "value": 0.0,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
+        "ok": true,
+        "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 10.9,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 0.0,
+          "1-2": 7.0,
+          "2-3": 30.0,
+          "3-4": 13.0,
+          "4-5": 0.0,
+          "5-6": 17.0,
+          "6-7": 0.0,
+          "7-8": 0.0,
+          "8-9": 30.0,
+          "9-10": 0.0
+        }
+      }
+    },
+    "bake": {
+      "keyframes": 281,
+      "seconds": 9.333
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
