@@ -1,0 +1,48 @@
+{
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 5.73,
+    "end_s": 14.3,
+    "frames": 257,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.573,
+      "jarak_pose_sesudah": 0.197
+    }
+  },
+  "video_seconds": 15.1,
+  "tracked_ratio": 0.89,
+  "orang_di_video": 4,
+  "lr_swaps_fixed": 0,
+  "depan_belakang_dibalik_frame": 0,
+  "putaran_teknik_dansa": [],
+  "tangan_tertutup_diisi_frame": 331,
+  "kaki_terlihat": {
+    "L": 0.1,
+    "R": 0.12,
+    "naik_turun_cm": 2.4
+  },
+  "kaki_menapak": {
+    "kaki_dipijak_dibetulkan_frame": 0
+  },
+  "badan_putar_dari_gambar": {
+    "bahu_putar_median_derajat": [
+      4.3,
+      8.9
+    ],
+    "pinggul_putar_median_derajat": [
+      19.1,
+      23.1
+    ]
+  },
+  "siku_dibetulkan_frame": 11,
+  "turns_repaired": []
+}
