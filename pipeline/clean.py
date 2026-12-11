@@ -90,6 +90,11 @@ SPIN_CATCH_PER_M = float(os.environ.get("ORNA_SPIN_CATCH_PER_M", "0"))
 SPIN_HOLD_MAX = float(os.environ.get("ORNA_SPIN_HOLD_MAX", "0.15"))
 DEPTH_HYST = int(os.environ.get("ORNA_DEPTH_HYST", "5"))
 SPIN_STYLE = os.environ.get("ORNA_SPIN_STYLE", "paddle")
+SPIN_SMALL_STYLE = os.environ.get("ORNA_SPIN_SMALL_STYLE", "steps")   # turns up to SPIN_STEPS_MAX: small steps
+SPIN_STEPS_MAX = float(os.environ.get("ORNA_SPIN_STEPS_MAX", "540"))
+SPIN_STEPS_DEG = float(os.environ.get("ORNA_SPIN_STEPS_DEG", "45"))     # one step per ~45 deg of turn (each foot every ~90 deg)
+SPIN_STEPS_LIFT = float(os.environ.get("ORNA_SPIN_STEPS_LIFT", "0.12"))  # step height, x leg length
+SPIN_STEPS_WIDTH = float(os.environ.get("ORNA_SPIN_STEPS_WIDTH", "1.1"))  # stance width, x hip width
 SPIN_PADDLE_GAP = float(os.environ.get("ORNA_SPIN_PADDLE_GAP", "0.30"))
 SPIN_PADDLE_LIFT = float(os.environ.get("ORNA_SPIN_PADDLE_LIFT", "0.05"))
 SPIN_FLOOR_FIX = os.environ.get("ORNA_SPIN_FLOOR_FIX", "1") == "1"
@@ -914,6 +919,88 @@ def _center_over_pivot(W: np.ndarray, a0: int, i: int, j: int, b0: int, support:
     W[a0:b0 + 1][:, upper] += d[:, None, :]
 
 
+def _step_turn(W: np.ndarray, a0: int, i: int, j: int, b0: int, support: int, total_deg: float) -> np.ndarray:
+    """How most people turn in a TikTok dance: small steps, left-right-left, while the body comes round -
+    not a spin on one foot. Each foot in turn is lifted and set down again further round, the other one
+    stays planted. The last step of each foot lands where the video foot lands after the turn.
+    Returns the planted foot per frame (27/28) for the contact logic."""
+    n = len(W)
+    sup = np.zeros(n, dtype=int)
+    hc = (W[:, 23] + W[:, 24]) / 2
+    hv = W[:, 24, :2] - W[:, 23, :2]
+    psi = np.unwrap(np.arctan2(hv[:, 1], hv[:, 0]))
+    def rz(v, a):
+        c, s_ = math.cos(a), math.sin(a)
+        return np.array([c * v[0] - s_ * v[1], s_ * v[0] + c * v[1], v[2]])
+    legs = {27: (23, 25, 29, 31), 28: (24, 26, 30, 32)}
+    Ls = {an: (float(np.median(np.linalg.norm(W[a0:b0 + 1, kn] - W[a0:b0 + 1, hp], axis=1))),
+               float(np.median(np.linalg.norm(W[a0:b0 + 1, an] - W[a0:b0 + 1, kn], axis=1))))
+          for an, (hp, kn, _h, _t) in legs.items()}
+    hipw = float(np.median(np.linalg.norm(hv[a0:b0 + 1], axis=1)))
+    # foot shape (heel, toe from the ankle) and stance offset in the body frame at the turn start
+    shape, stance = {}, {}
+    for an, (hp, kn, he, to) in legs.items():
+        shape[an] = (rz(W[i, he] - W[i, an], -psi[i]), rz(W[i, to] - W[i, an], -psi[i]))
+        off = rz(W[i, an] - hc[i], -psi[i])
+        side = 1.0 if an == 28 else -1.0
+        if np.sign(rz(W[i, legs[an][0]] - hc[i], -psi[i])[0]) != 0:
+            side = float(np.sign(rz(W[i, legs[an][0]] - hc[i], -psi[i])[0]))
+        stance[an] = np.array([side * max(abs(off[0]), 0.5 * hipw * SPIN_STEPS_WIDTH), 0.0, 0.0])
+    zfloor = {an: float(W[i, an, 2]) for an in legs}
+    nst = max(2, int(round(abs(total_deg) / SPIN_STEPS_DEG)))
+    bnd = np.linspace(i, j, nst + 1)
+    free = 28 if support == 27 else 27
+    order = [free if m % 2 == 0 else support for m in range(nst)]
+    last = {an: max([m for m in range(nst) if order[m] == an], default=-1) for an in legs}
+    pos = {an: W[i, an].copy() for an in legs}
+    yaw = {an: psi[i] for an in legs}
+    path = {an: np.zeros((j - i + 1, 3)) for an in legs}
+    fyaw = {an: np.zeros(j - i + 1) for an in legs}
+    lift = {an: np.zeros(j - i + 1) for an in legs}
+    for m in range(nst):
+        mv = order[m]; s0 = int(round(bnd[m])); s1 = int(round(bnd[m + 1]))
+        if m == last[mv]:
+            tgt = W[b0, mv].copy(); ty = psi[b0]          # last step: where the video foot lands
+        else:
+            tgt = hc[s1] + rz(stance[mv], psi[s1]); tgt[2] = zfloor[mv]; ty = psi[s1]
+        for t in range(s0, s1 + 1):
+            u = (t - s0) / max(1, s1 - s0)
+            v = float(np.clip((u - 0.1) / 0.8, 0, 1)); v = v * v * (3 - 2 * v)
+            for an in legs:
+                if an == mv:
+                    path[an][t - i] = pos[an] * (1 - v) + tgt * v
+                    fyaw[an][t - i] = yaw[an] * (1 - v) + ty * v
+                    lift[an][t - i] = SPIN_STEPS_LIFT * sum(Ls[an]) * math.sin(math.pi * u)
+                else:
+                    path[an][t - i] = pos[an]; fyaw[an][t - i] = yaw[an]; lift[an][t - i] = 0.0
+            sup[t] = 27 if mv == 28 else 28
+        pos[mv] = tgt; yaw[mv] = ty
+    # after the turn the feet stay where they landed while the body settles (landing blend)
+    rng = list(range(i, b0 + 1))
+    for an, (hp, kn, he, to) in legs.items():
+        A = np.array([path[an][t - i] if t <= j else pos[an] for t in rng])
+        Y = np.array([fyaw[an][t - i] if t <= j else yaw[an] for t in rng])
+        Z = np.array([lift[an][t - i] if t <= j else 0.0 for t in rng])
+        A[:, 2] += Z
+        # forward of the body (perpendicular to the hips), knees bend that way and a little out
+        fw = np.stack([-np.sin(psi[i:b0 + 1] + 0.0), np.cos(psi[i:b0 + 1]), np.zeros(len(rng))], 1)
+        k0 = W[i, kn] - (W[i, hp] + W[i, an]) / 2
+        if np.dot(k0[:2], fw[0, :2]) < 0:
+            fw = -fw
+        side = np.sign(stance[an][0])
+        out_ = np.stack([np.cos(psi[i:b0 + 1]), np.sin(psi[i:b0 + 1]), np.zeros(len(rng))], 1) * side * 0.3
+        knee, ank = _ik_knee(W[i:b0 + 1, hp], A, Ls[an][0], Ls[an][1], fw + out_)
+        W[i:b0 + 1, kn] = knee
+        W[i:b0 + 1, an] = ank
+        for q, t in enumerate(rng):
+            hv_, tv_ = shape[an]
+            pitch = min(1.0, Z[q] / (0.5 * SPIN_STEPS_LIFT * sum(Ls[an]) + 1e-6))
+            W[t, he] = ank[q] + rz(hv_, Y[q]) + np.array([0, 0, 0.04 * pitch])   # heel peels up first
+            W[t, to] = ank[q] + rz(tv_, Y[q])
+    sup[j + 1:b0 + 1] = 0
+    return sup
+
+
 def _stepify_free_foot(W: np.ndarray, i: int, j: int, an: int, total_deg: float) -> None:
     """The paddling free foot of a turn takes real steps: it rests on the floor, lifts, moves to its next
     spot and sets down - a foot gliding round the pivot just above the floor read as sliding."""
@@ -1093,7 +1180,14 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
             am_ = (I[:, 27, :2] + I[:, 28, :2]) / 2
             tp_ = np.median(np.linalg.norm((I[:, 11, :2] + I[:, 12, :2]) / 2 - (I[:, 23, :2] + I[:, 24, :2]) / 2, axis=1))
             travel_t = float(np.linalg.norm(am_[b0] - am_[a0]) / max(tp_, 1e-6))
-        if SPIN_CENTER > 0 and SPIN_PIVOT_FIX and abs(np.degrees(tot)) <= 540 and travel_t <= SPIN_CENTER_TRAVEL:
+        step_turn = (SPIN_SMALL_STYLE == "steps" and abs(np.degrees(tot)) <= SPIN_STEPS_MAX
+                     and travel_t <= SPIN_CENTER_TRAVEL)
+        if step_turn:
+            sp_ = _step_turn(W, a0, i, j, b0, support, float(np.degrees(tot)))
+            for k in range(i, j + 1):
+                if SPIN_MASK[k]:
+                    SPIN_SUP[k] = sp_[k] if sp_[k] else SPIN_SUP[k]
+        if (not step_turn) and SPIN_CENTER > 0 and SPIN_PIVOT_FIX and abs(np.degrees(tot)) <= 540 and travel_t <= SPIN_CENTER_TRAVEL:
             fv = np.ones(len(W)); fv[a0:b0 + 1] = free_vid
             if len(fv) > 5:
                 fv = np.convolve(np.pad(fv, 2, mode="edge"), np.ones(5) / 5, mode="valid")
@@ -1104,7 +1198,7 @@ def turn_mode(W: np.ndarray, I: np.ndarray | None = None) -> list:
                     _am = (I[:, 27, :2] + I[:, 28, :2]) / 2; _tp = np.median(np.linalg.norm((I[:, 11, :2] + I[:, 12, :2]) / 2 - (I[:, 23, :2] + I[:, 24, :2]) / 2, axis=1))
                     _tr = round(float(np.linalg.norm(_am[b0] - _am[a0]) / max(_tp, 1e-6)), 2)
                 print("CTR_turn", a0, i, j, b0, support, round(float(np.degrees(tot)), 0), "travel", _tr, np.round(piv_w, 2), np.round(((W[a0:b0+1, 23, 0] + W[a0:b0+1, 24, 0]) / 2)[::3], 2))
-        if SPIN_STYLE == "paddle" and SPIN_STEPIFY and abs(np.degrees(tot)) <= 540:
+        if (not step_turn) and SPIN_STYLE == "paddle" and SPIN_STEPIFY and abs(np.degrees(tot)) <= 540:
             _stepify_free_foot(W, i, j, 28 if support == 27 else 27, total_deg=abs(np.degrees(tot)))
         out.append({"start_s": round(i / FPS, 2), "end_s": round(j / FPS, 2),
                     "turn_deg": int(round(np.degrees(tot))), "kaki_tumpu": "kiri" if support == 27 else "kanan"})
