@@ -1,0 +1,169 @@
+{
+  "name": "trend_fiona_piyopiyo",
+  "video": "input/trend_fiona_piyopiyo.mp4",
+  "created": "2026-12-12 01:03 WIB",
+  "status": "ok",
+  "source_url": "https://www.tiktok.com/@fiona_piyopiyo/video/7717210199714712833",
+  "settings": {
+    "orang": "terbesar",
+    "mulai": "auto",
+    "durasi": 9.5,
+    "loop": true,
+    "geser_badan": 0.6,
+    "kedalaman": 0.55,
+    "rig": "rthro"
+  },
+  "segment": {
+    "start_s": 3.47,
+    "end_s": 12.73,
+    "frames": 278,
+    "mode": "otomatis (bagian paling aktif)",
+    "titik_loop": {
+      "jarak_pose_sebelum": 0.333,
+      "jarak_pose_sesudah": 0.216
+    }
+  },
+  "video_seconds": 15.0,
+  "tracked_ratio": 0.851,
+  "orang_di_video": 2,
+  "lr_swaps_fixed": 0,
+  "depan_belakang_dibalik_frame": 7,
+  "putaran_teknik_dansa": [
+    {
+      "start_s": 8.8,
+      "end_s": 10.4,
+      "turn_deg": -285,
+      "kaki_tumpu": "kiri"
+    }
+  ],
+  "tangan_tertutup_diisi_frame": 78,
+  "kaki_terlihat": {
+    "L": 0.13,
+    "R": 0.14,
+    "naik_turun_cm": 1.9
+  },
+  "kaki_menapak": {
+    "kaki_dipijak_dibetulkan_frame": 0
+  },
+  "badan_putar_dari_gambar": {
+    "bahu_putar_median_derajat": [
+      8.5,
+      15.8
+    ],
+    "pinggul_putar_median_derajat": [
+      19.1,
+      25.2
+    ]
+  },
+  "siku_dibetulkan_frame": 64,
+  "turns_repaired": [],
+  "varian": {
+    "dipilih": "halus",
+    "skor": {
+      "halus": 2.34,
+      "asli": 3.3500000000000005
+    }
+  },
+  "validation": {
+    "checks": {
+      "durasi_detik": {
+        "value": 9.23,
+        "limit": "< 10",
+        "ok": true
+      },
+      "gerak_tercepat_stud_per_frame": {
+        "value": 0.815,
+        "limit": "< 1.0",
+        "ok": true,
+        "warn": false,
+        "dihaluskan_otomatis": 1
+      },
+      "geser_badan_maks_stud": {
+        "value": 0.428,
+        "limit": "sekecil mungkin (< 1.0)",
+        "ok": true,
+        "warn": false
+      },
+      "sambungan_loop_derajat": {
+        "value": 0.0,
+        "limit": "kecil = loop mulus",
+        "ok": true,
+        "warn": false
+      },
+      "kaki_meluncur_stud_per_detik": {
+        "value": 0.43,
+        "limit": "kecil (telapak menapak diam)",
+        "ok": true,
+        "warn": false
+      },
+      "tembus_mesh_persen": {
+        "value": 0.4,
+        "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "RightHand~RightUpperLeg": 0.4
+        }
+      },
+      "tembus_badan_persen": {
+        "value": 0.0,
+        "limit": "0 (siku/lengan/tangan masuk badan)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "terpelintir_persen": {
+        "value": 0.0,
+        "limit": "0 (lengan/kaki berputar di porosnya)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "siku_lutut_salah_persen": {
+        "value": 0.0,
+        "limit": "0 (menekuk ke arah salah)",
+        "ok": true,
+        "warn": false,
+        "detail": {}
+      },
+      "gerak_patah_persen": {
+        "value": 0.4,
+        "limit": "0 (berputar > 35° per frame)",
+        "ok": true,
+        "warn": false,
+        "detail": {
+          "LeftHand": 0.4
+        }
+      },
+      "frame_bermasalah_persen": {
+        "value": 0.4,
+        "limit": "kecil (dicek di badan blocky + manusia tinggi)",
+        "ok": true,
+        "warn": false
+      },
+      "beda_dengan_video_persen": {
+        "value": 8.7,
+        "limit": "kecil (dibanding gerak di video)",
+        "ok": true,
+        "warn": false,
+        "per_detik": {
+          "0-1": 3.0,
+          "1-2": 0.0,
+          "2-3": 0.0,
+          "3-4": 0.0,
+          "4-5": 0.0,
+          "5-6": 13.0,
+          "6-7": 53.0,
+          "7-8": 7.0,
+          "8-9": 0.0,
+          "9-10": 0.0
+        }
+      }
+    },
+    "bake": {
+      "keyframes": 278,
+      "seconds": 9.233
+    },
+    "blender": "5.2.1 LTS"
+  }
+}
