@@ -1,9 +1,8 @@
 {
   "name": "trend_fiona_piyopiyo",
   "video": "input/trend_fiona_piyopiyo.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 09:56 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@fiona_piyopiyo/video/7717210199714712833",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 0.7,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 3.47,
     "end_s": 12.73,
@@ -60,8 +64,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 2.34,
-      "asli": 3.3500000000000005
+      "halus": 2.7199999999999998,
+      "asli": 3.6
     }
   },
   "validation": {
@@ -72,11 +76,11 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.815,
+        "value": 0.831,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
-        "dihaluskan_otomatis": 1
+        "dihaluskan_otomatis": 2
       },
       "geser_badan_maks_stud": {
         "value": 0.428,
@@ -91,7 +95,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.43,
+        "value": 0.35,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -102,15 +106,19 @@
         "ok": true,
         "warn": false,
         "detail": {
+          "RightLowerArm~LowerTorso": 0.4,
+          "RightHand~LowerTorso": 0.4,
           "RightHand~RightUpperLeg": 0.4
         }
       },
       "tembus_badan_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightHand": 0.4
+        }
       },
       "terpelintir_persen": {
         "value": 0.0,
@@ -136,13 +144,13 @@
         }
       },
       "frame_bermasalah_persen": {
-        "value": 0.4,
+        "value": 0.7,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 8.7,
+        "value": 9.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -155,7 +163,7 @@
           "5-6": 13.0,
           "6-7": 53.0,
           "7-8": 7.0,
-          "8-9": 0.0,
+          "8-9": 3.0,
           "9-10": 0.0
         }
       }
