@@ -1,8 +1,9 @@
 # Pengaturan pencarian trend dance (dibaca pipeline/trends.py)
 hashtags: [dancechallenge, dancetrend, trenddance, tiktokdance, jedagjedug]   # halaman hashtag yang dibuka tiap pagi
 per_hashtag: 15        # jumlah link yang diambil per hashtag
-jumlah: 5              # trend yang masuk dashboard per hari
+jumlah: 10             # trend yang masuk dashboard per hari
 max_umur_hari: 21      # hanya video yang diposting <= 21 hari terakhir
 durasi_min: 6          # detik
 durasi_maks: 90
 sound_jeda_hari: 7     # sound yang sudah muncul 7 hari terakhir tidak diulang
+harus_kaki: true       # hanya video yang kakinya terlihat (badan penuh)

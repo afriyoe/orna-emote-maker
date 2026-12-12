@@ -286,6 +286,10 @@ def main(argv=None) -> int:
                 chk = body_check(vid, det)
                 if not chk["ok"]:
                     rejected.append({"url": c["url"], "alasan": chk["alasan"]}); vid.unlink(missing_ok=True); continue
+                if cfg.get("harus_kaki") and chk["level"] != "kaki":
+                    # full body wanted: the feet must show in at least half the frames
+                    rejected.append({"url": c["url"], "alasan": f"kaki terlihat hanya di {chk['frame_kaki']:.0%} frame (harus badan penuh)"})
+                    vid.unlink(missing_ok=True); continue
                 c.update({"badan": chk["level"], "orang": chk["orang"], "frame_terlihat": chk["frame_terlihat"]})
                 c["cover"] = save_cover(c, vid)
                 c.pop("cover_src", None)
