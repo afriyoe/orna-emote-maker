@@ -1,9 +1,8 @@
 {
   "name": "trend_sidequestkt",
   "video": "input/trend_sidequestkt.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 09:56 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@sidequestkt_/video/7710794071647767815",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 0.7,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 5.2,
     "end_s": 14.2,
@@ -54,7 +58,7 @@
     "dipilih": "halus",
     "skor": {
       "halus": 0.0,
-      "asli": 0.0
+      "asli": 2.18
     }
   },
   "validation": {
@@ -65,14 +69,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.807,
+        "value": 0.828,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.301,
+        "value": 0.252,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -84,7 +88,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.31,
+        "value": 0.26,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
