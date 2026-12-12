@@ -824,6 +824,32 @@ class Retargeter:
         self.set_abs(f"FK_LowerArm.{side}", R3 @ Rf)
         self.set_abs(f"FK_Hand.{side}", R3 @ Rh)
 
+    def _palm_twist(self, side, P, D, RcT, Rf, ids, q):
+        """Which way the palm faces, read from the wrist / index / pinky points. Without it the palm just
+        followed the forearm's roll and often faced the camera flat with the fingers up (a stiff 'stop'
+        hand); dancers' palms face the body, the floor, or the camera as the video shows."""
+        wr, ix = ids
+        pk = ix - 2
+        a = P[ix] - P[wr]; b = P[pk] - P[wr]
+        n = a.cross(b) if hasattr(a, "cross") else None
+        if n is None or n.length < 1e-9:
+            return q
+        if side == "L":
+            n = -n
+        nt = RcT @ D(n)
+        Rh = q.to_matrix() @ Rf
+        axis = Rh @ Vector((0, 0, -1))
+        cur = Rh @ Vector((1.0 if side == "L" else -1.0, 0, 0))
+        nt = nt - axis * nt.dot(axis); cur = cur - axis * cur.dot(axis)
+        if nt.length < 1e-6 or cur.length < 1e-6:
+            return q
+        nt.normalize(); cur.normalize()
+        ang = math.atan2(cur.cross(nt).dot(axis), cur.dot(nt))
+        # confidence: the hand must look big enough in the 3D points (tiny hands = noise)
+        w_ = max(0.0, min(1.0, (a.length + b.length) / (0.5 * max((P[wr] - P[wr - 2]).length, 1e-3)) - 0.3))
+        ang = max(-math.radians(PALM_TWIST), min(math.radians(PALM_TWIST), ang)) * PALM_GAIN * w_
+        return Quaternion(axis, ang) @ q
+
     def hand_bend(self, side, P, D, RcT, Rf, ids):
         """Wrist bend relative to the forearm (max 40 deg, smoothed) + a little drag on fast swings."""
         wr, ix = ids
@@ -839,6 +865,8 @@ class Retargeter:
         if prev is not None and fore.angle(prev) > 1e-4:
             qd = fore.rotation_difference(prev)
             q = Quaternion(qd.axis, min(qd.angle * 0.3, math.radians(12))) @ q
+        if PALM_TWIST > 0:
+            q = self._palm_twist(side, P, D, RcT, Rf, ids, q)
         if side in self.prev_hand and WRIST_SPRING <= 0:
             q = self.prev_hand[side].slerp(q, 0.5)
         self.prev_fore[side] = fore.copy(); self.prev_hand[side] = q.copy()
@@ -2047,6 +2075,10 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
         poses = _euro_guarded(arm, sc, poses, keys, n)   # tracking jitter out first; every guard below sees it
         if loop:
             _close_loop(poses, keys)
+    if EXAGGERATE > 0:
+        poses = _exaggerate(poses, keys, EXAGGERATE)   # before the collision / speed fixes, so they see it
+        if loop:
+            _close_loop(poses, keys)
     if STOP == "euro":
         _write_keys(arm, sc, poses, keys, n); return arm, sc, 0
     raw_poses = [dict(p) for p in poses]          # collision-checked solve, before speed smoothing
@@ -2101,6 +2133,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     poses = _twist_guard(arm, sc, poses, keys, n, loop)
     poses = _foot_lock(arm, sc, poses, keys, n, loop)
     poses = _speed_final(arm, sc, poses, keys, n, loop)
+    poses = _liven(arm, sc, poses, keys, n, loop)
     return arm, sc, softened
 
 
@@ -2578,6 +2611,8 @@ WRIST_DAMP = float(os.environ.get("ORNA_WRIST_DAMP", "0.7"))      # <1: a small 
 WRIST_MAX = float(os.environ.get("ORNA_WRIST_MAX", "25"))          # deg the spring may lag the video hand
 WRIST_GAIN = float(os.environ.get("ORNA_WRIST_GAIN", "0.9"))       # share of the dancer's wrist bend
 WRIST_BEND_MAX = float(os.environ.get("ORNA_WRIST_BEND_MAX", "55"))
+PALM_TWIST = float(os.environ.get("ORNA_PALM_TWIST", "0"))    # max palm roll from the video, deg (0 = off)
+PALM_GAIN = float(os.environ.get("ORNA_PALM_GAIN", "0.8"))
 EURO_TORSO_MIN = float(os.environ.get("ORNA_EURO_TORSO_MIN", "0"))
 EURO_TORSO_BETA = float(os.environ.get("ORNA_EURO_TORSO_BETA", "1.2"))
 ARM_FILTER = os.environ.get("ORNA_ARM_FILTER", "euro")      # euro | sg
@@ -2734,6 +2769,188 @@ def _euro_guarded(arm, sc, poses, keys, n):
             out[kk][b] = Matrix.Translation(sm[kk][b].translation) @ q.to_matrix().to_4x4()
     return out
 
+
+
+ACCENT = float(os.environ.get("ORNA_ACCENT", "0.7"))            # pose-hit-hold timing strength (0 = off)
+ACCENT_MIN_GAP = int(os.environ.get("ORNA_ACCENT_GAP", "6"))      # frames between key poses at least
+FOLLOW = float(os.environ.get("ORNA_FOLLOW", "0.45"))
+ACCENT_SPEED = float(os.environ.get("ORNA_ACCENT_SPEED", "0.8"))
+ACCENT_MAX_SHIFT = float(os.environ.get("ORNA_ACCENT_SHIFT", "1.5"))   # frames a pose may move in time
+ACCENT_MAX_DEG = float(os.environ.get("ORNA_ACCENT_DEG", "12"))       # ...and never more than this off the dancer   # stud/frame the accented moves stay under            # hands/head follow-through lag (0 = off)
+
+
+EXAGGERATE = float(os.environ.get("ORNA_EXAGGERATE", "0.25"))
+EXAG_MAX_DEG = float(os.environ.get("ORNA_EXAG_MAX", "15"))   # never more than this much extra swing   # extra swing of arms/chest/head around their 0.5 s average
+EXAG_BONES = ("UpTorso", "HEAD", "FK_UpperArm.L", "FK_LowerArm.L", "FK_Hand.L", "FK_UpperArm.R", "FK_LowerArm.R", "FK_Hand.R")
+
+
+def _exaggerate(poses, keys, amount):
+    """Animators push captured motion: every swing of the arms, chest and head away from its slow
+    (half-second) average is made a little bigger. On a small avatar, motion copied 1:1 from a person
+    reads flat; official and creator emotes are visibly bigger than the dancers they were made from.
+    Legs are left alone (the feet must stay planted)."""
+    n = len(poses)
+    if amount <= 0 or n < 8:
+        return poses
+    step = max(1, keys[1] - keys[0])
+    sg = 7.5 / step                                  # ~0.25 s sigma -> ~0.5 s average
+    r = int(math.ceil(3 * sg))
+    kern = np.exp(-0.5 * (np.arange(-r, r + 1) / sg) ** 2)
+    out = [dict(p) for p in poses]
+    spn = _MOTION_I.get("spin")
+    gain = np.ones(n)
+    if spn is not None and len(spn):
+        sk = np.array([bool(spn[min(k, len(spn) - 1)]) for k in keys], float)
+        sk = np.convolve(np.pad(sk, 4, mode="edge"), np.ones(9) / 9, mode="valid")
+        gain = 1 - np.clip(sk * 2, 0, 1)               # turns keep their own motion (speed limit)
+    for bn in EXAG_BONES:
+        if bn not in poses[0]:
+            continue
+        Q = []
+        for p in poses:
+            q = np.array(p[bn].to_quaternion()[:])
+            if Q and np.dot(q, Q[-1]) < 0:
+                q = -q
+            Q.append(q)
+        Q = np.array(Q)
+        for i in range(n):
+            lo, hi = max(0, i - r), min(n, i + r + 1)
+            w = kern[lo - i + r:hi - i + r]
+            base = (Q[lo:hi] * w[:, None]).sum(0); base /= np.linalg.norm(base)
+            qb = Quaternion(base); qi = Quaternion(Q[i])
+            dev = qb.inverted() @ qi
+            ang = dev.angle
+            if ang < 1e-5:
+                continue
+            ang2 = min(ang * (1 + amount * gain[i]), ang + math.radians(EXAG_MAX_DEG))
+            q2 = qb @ Quaternion(dev.axis, ang2)
+            out[i][bn] = Matrix.Translation(poses[i][bn].translation) @ q2.to_matrix().to_4x4()
+    return out
+
+
+def _pose_lerp(a, b, u):
+    out = {}
+    for bn in FK:
+        q = a[bn].to_quaternion()
+        q2 = b[bn].to_quaternion()
+        if q.dot(q2) < 0:
+            q2.negate()
+        loc = a[bn].translation.lerp(b[bn].translation, u)
+        out[bn] = Matrix.Translation(loc) @ q.slerp(q2, u).to_matrix().to_4x4()
+    return out
+
+
+def _body_speed(poses):
+    sp = np.zeros(len(poses))
+    for k in range(1, len(poses)):
+        t = 0.0
+        for bn in FK:
+            q = poses[k - 1][bn].to_quaternion(); q2 = poses[k][bn].to_quaternion()
+            t += 2 * math.acos(min(1.0, abs(q.dot(q2))))
+        t += 3.0 * (poses[k]["TORSO"].translation - poses[k - 1]["TORSO"].translation).length
+        sp[k] = t
+    sp[0] = sp[1] if len(sp) > 1 else 0
+    return np.convolve(np.pad(sp, 2, mode="edge"), np.ones(5) / 5, mode="valid")
+
+
+def _accent(poses, keys, strength, seg_speed=None):
+    """Dance timing: hit a pose, hold it a moment, move on with intent. Our motion drifted at an even
+    middling speed (peak/median speed 2.6-3.6, official & creator emotes 3.7-5.6) - it read as floaty and
+    robotic. Key poses = the moments the body is slowest; between two of them time is re-mapped with an
+    ease-in-out so the body lingers at each pose and travels faster between. The poses themselves and
+    the time each key pose is reached do not change (beats stay where the dancer put them)."""
+    n = len(poses)
+    if n < 3 * ACCENT_MIN_GAP or strength <= 0:
+        return poses
+    sp = _body_speed(poses)
+    med = float(np.median(sp))
+    gap = max(2, int(round(ACCENT_MIN_GAP / max(1, keys[1] - keys[0]))))
+    cand = [k for k in range(1, n - 1) if sp[k] <= sp[k - 1] and sp[k] <= sp[k + 1] and sp[k] < 0.9 * med]
+    kp = [0]
+    for k in sorted(cand, key=lambda k: sp[k]):
+        if all(abs(k - x) >= gap for x in kp + [n - 1]):
+            kp.append(k)
+    kp = sorted(set(kp + [n - 1]))
+    out = list(poses)
+    # fastest limb turn at each key (deg per key): a time shift there must stay under ACCENT_MAX_DEG
+    limb = [bn for bn in FK if bn.startswith("FK_")]
+    angk = np.zeros(n)
+    for k in range(1, n):
+        angk[k] = max(math.degrees(2 * math.acos(min(1.0, abs(poses[k - 1][bn].to_quaternion().dot(poses[k][bn].to_quaternion())))))
+                      for bn in limb)
+    angk[0] = angk[1]
+    angk = np.maximum(angk, np.r_[angk[1:], angk[-1]])
+    for a, b in zip(kp[:-1], kp[1:]):
+        L = b - a
+        if L < 3:
+            continue
+        st = strength
+        if seg_speed is not None:
+            # the middle of a move gets up to (1 + 0.875 st) x faster: keep it under ACCENT_SPEED
+            mx = float(np.max(seg_speed[a:b + 1])) if b + 1 <= len(seg_speed) else float(np.max(seg_speed[a:]))
+            st = min(st, max(0.0, (ACCENT_SPEED / max(mx, 1e-6) - 1) / 0.875))
+        if st <= 0.02:
+            continue
+        for k in range(a + 1, b):
+            u = (k - a) / L
+            g = u * u * u * (u * (u * 6 - 15) + 10)            # smootherstep: dwell at both poses
+            x = a + L * ((1 - st) * u + st * g)
+            sh_ = (x - k) * max(1, keys[1] - keys[0])          # frames the pose moves in time
+            cap = min(ACCENT_MAX_SHIFT, ACCENT_MAX_DEG / max(angk[k], 1e-3) * max(1, keys[1] - keys[0]))
+            if abs(sh_) > cap:                                 # never far from the dancer's pose
+                x = k + math.copysign(cap, sh_) / max(1, keys[1] - keys[0])
+            i0 = int(math.floor(x)); f = x - i0
+            i1 = min(i0 + 1, n - 1)
+            out[k] = _pose_lerp(poses[i0], poses[i1], f)
+    return out
+
+
+def _follow_through(poses, keys, amount):
+    """Overlapping action: hands trail the forearm and the head trails the chest a little, then settle -
+    the drag that makes arms look loose instead of stiff. Also removes the small wrist tremble the
+    tracker leaves (our hands turned 2.5x more per frame than in reference emotes, without direction)."""
+    if amount <= 0 or len(poses) < 4:
+        return poses
+    step = max(1, keys[1] - keys[0])
+    a = min(0.95, (1 - amount) ** (1.0 / step))          # per-key keep-up factor
+    out = [dict(p) for p in poses]
+    for bn, k_ in (("FK_Hand.L", 1.0), ("FK_Hand.R", 1.0), ("HEAD", 0.6)):
+        if bn not in poses[0]:
+            continue
+        alpha = 1 - (1 - a) * k_
+        cur = poses[0][bn].to_quaternion()
+        for i in range(1, len(poses)):
+            tgt = poses[i][bn].to_quaternion()
+            if cur.dot(tgt) < 0:
+                tgt.negate()
+            cur = cur.slerp(tgt, alpha)
+            out[i][bn] = Matrix.Translation(poses[i][bn].translation) @ cur.to_matrix().to_4x4()
+    return out
+
+
+def _liven(arm, sc, poses, keys, n, loop):
+    """Final pass: pose-hit-hold timing and follow-through, only as strong as the speed limit allows."""
+    if ACCENT <= 0 and FOLLOW <= 0 and EXAGGERATE <= 0:
+        return poses
+    _write_keys(arm, sc, poses, keys, n)
+    fsp = _part_speeds(arm, sc)                      # stud/frame between frames
+    ksp = np.zeros(len(keys))
+    for k in range(1, len(keys)):
+        lo, hi = keys[k - 1], max(keys[k - 1] + 1, keys[k])
+        ksp[k] = float(fsp[lo:hi].max()) * max(1, keys[k] - keys[k - 1]) if hi <= len(fsp) else ksp[k - 1]
+    ksp[0] = ksp[1] if len(ksp) > 1 else 0
+    for s_ in (1.0, 0.7, 0.45, 0.25, 0.0):
+        cand = _accent(poses, keys, ACCENT * s_, ksp / max(1, keys[1] - keys[0]))
+        cand = _follow_through(cand, keys, FOLLOW)
+        if loop:
+            _close_loop(cand, keys)
+        _write_keys(arm, sc, cand, keys, n)
+        if not _fast_bones(arm, sc):
+            if s_ < 1.0:
+                print(f"  liven: accent {ACCENT * s_:.2f} (dikurangi agar < 1 stud/frame)")
+            return cand
+    _write_keys(arm, sc, poses, keys, n)
+    return poses
 
 
 def _speed_final(arm, sc, poses, keys, n, loop, iters: int = 12):

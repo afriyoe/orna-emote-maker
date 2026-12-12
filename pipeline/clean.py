@@ -142,6 +142,51 @@ CAP_RATIO = {(11, 13): 0.62, (13, 15): 0.56, (23, 25): 0.88, (25, 27): 0.88}
 LIMB_CHAINS = [(11, 13), (13, 15), (12, 14), (14, 16), (23, 25), (25, 27), (24, 26), (26, 28)]
 
 
+HEAD_PIC = float(os.environ.get("ORNA_HEAD_PIC", "0"))     # share of the picture's head tilt/lean to use
+
+
+def anchor_head(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int) -> dict:
+    """Head tilt and sideways lean as the camera sees them. MediaPipe's 3D head kept only 35-45 % of the
+    tilt in some videos (measured against the picture), so the rig's head stood stiffly upright while the
+    dancer's head swayed. Like the limbs, the on-screen (x, z) part comes from the picture: the head
+    points turn about the neck so the neck->ears line leans as in the video, then about the head centre
+    so the ear line tilts as in the video. Only where both ears are seen and the face is not in profile."""
+    n = len(W)
+    if HEAD_PIC <= 0 or n < 5:
+        return {}
+    px = np.stack([-I[..., 0] * Wd, -I[..., 1] * Hd], axis=-1)         # picture in blender's (x, z) frame
+    neckP = (px[:, 11] + px[:, 12]) / 2; earP = (px[:, 7] + px[:, 8]) / 2
+    neckW = (W[:, 11] + W[:, 12]) / 2; earW = (W[:, 7] + W[:, 8]) / 2
+    def ang(v): return np.arctan2(v[..., 0], v[..., 1])
+    lean_d = ang(earP - neckP) - ang((earW - neckW)[:, [0, 2]])
+    eP = px[:, 8] - px[:, 7]; eW = (W[:, 8] - W[:, 7])[:, [0, 2]]
+    roll_d = np.arctan2(eP[:, 1], np.abs(eP[:, 0]) + 1e-6) * np.sign(eP[:, 0] + 1e-9) - \
+             np.arctan2(eW[:, 1], np.abs(eW[:, 0]) + 1e-6) * np.sign(eW[:, 0] + 1e-9)
+    lean_d = (lean_d + np.pi) % (2 * np.pi) - np.pi; roll_d = (roll_d + np.pi) % (2 * np.pi) - np.pi
+    ew = np.linalg.norm(eP, axis=1); sw = np.linalg.norm(px[:, 12] - px[:, 11], axis=1)
+    ok = (np.minimum(I[:, 7, 3], I[:, 8, 3]) > 0.5) & (ew > 0.25 * np.maximum(sw, 1e-6))
+    w = ok.astype(float)
+    w = np.convolve(np.pad(w, 3, mode="edge"), np.ones(7) / 7, mode="valid")
+    def sm(x):
+        k = np.exp(-0.5 * (np.arange(-4, 5) / 1.5) ** 2); k /= k.sum()
+        return np.convolve(np.pad(x, 4, mode="edge"), k, mode="valid")
+    lim = math.radians(25)
+    lean_d = sm(np.clip(np.where(ok, lean_d, 0.0), -lim, lim)) * w * HEAD_PIC
+    roll_d = sm(np.clip(np.where(ok, roll_d, 0.0), -lim, lim)) * w * HEAD_PIC
+    head = list(range(0, 11))
+    def rot_y(pts, c, a):                    # turn in the camera plane (x, z) about point c
+        x = pts[..., 0] - c[:, None, 0]; z = pts[..., 2] - c[:, None, 2]
+        ca, sa = np.cos(a)[:, None], np.sin(a)[:, None]
+        pts[..., 0] = c[:, None, 0] + ca * x + sa * z
+        pts[..., 2] = c[:, None, 2] - sa * x + ca * z
+    H = W[:, head].copy()
+    rot_y(H, neckW, lean_d)
+    rot_y(H, (H[:, 7] + H[:, 8]) / 2, roll_d)
+    W[:, head] = H
+    return {"kepala_dikoreksi_persen": round(float(100 * ok.mean()), 0),
+            "kepala_koreksi_rata_deg": round(float(np.degrees(np.abs(lean_d) + np.abs(roll_d)).mean()), 1)}
+
+
 def anchor_limbs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, depth_keep: float = 0.6) -> None:
     """Make arms/legs match the video silhouette: the front-view (x, z) direction of every limb bone
     comes from the 2D image landmarks, the bone keeps its length, and only the remaining length goes
@@ -1582,6 +1627,78 @@ def loop_blend(arr: np.ndarray, c0: int, c1: int, target) -> None:
         arr[i] = arr[i] * (1 - u) + target * u
 
 
+GROOVE = float(os.environ.get("ORNA_GROOVE", "0.9"))          # how much of the picture's hip groove to restore
+GROOVE_SIDE = float(os.environ.get("ORNA_GROOVE_SIDE", "0"))  # sideways hip sway share
+
+
+def _band(x: np.ndarray, s_hi: float = 0.8, s_lo: float = 4.0) -> np.ndarray:
+    """Band-pass ~1.2-6 Hz at 30 fps (difference of two Gaussian smoothings): the beat-rate part."""
+    def g(v, sg):
+        r = int(math.ceil(3 * sg)); k = np.exp(-0.5 * (np.arange(-r, r + 1) / sg) ** 2); k /= k.sum()
+        return np.convolve(np.pad(v, r, mode="edge"), k, mode="valid")
+    return g(x, s_hi) - g(x, s_lo)
+
+
+def groove_restore(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, c0: int, c1: int) -> dict:
+    """The dancer's groove: the hips bounce and sway against the feet on every beat (1.5-6 Hz). The 3D
+    pose and the smoothing kept only 4-40 % of it (measured against the picture), so emotes walked through
+    the dance like a robot. Here that beat-rate part of the hips-vs-feet motion is read from the picture
+    (scaled by torso length) and put back: the upper body moves with the hips, the feet stay, the knees
+    re-bend to absorb it. Not inside turns (their feet are re-animated) nor across the loop seam."""
+    n = len(W)
+    if n < 20:
+        return {}
+    P = I[..., :2].astype(float).copy(); P[..., 0] *= Wd; P[..., 1] *= Hd
+    vis = np.minimum(I[:, 23, 3], I[:, 24, 3])
+    tlP = float(np.median(np.linalg.norm((P[:, 11] + P[:, 12]) / 2 - (P[:, 23] + P[:, 24]) / 2, axis=1)))
+    tlW = float(np.median(np.linalg.norm((W[:, 11] + W[:, 12]) / 2 - (W[:, 23] + W[:, 24]) / 2, axis=1)))
+    sc = tlW / max(tlP, 1e-6)
+    hP = (P[:, 23] + P[:, 24]) / 2
+    fvis = np.minimum(I[:, 27, 3], I[:, 28, 3])
+    fP = np.where((fvis > 0.5)[:, None], (P[:, 27] + P[:, 28]) / 2, hP + np.array([0.0, 1.0]) * 0)
+    rel_v = -(hP[:, 1] - fP[:, 1]) * sc               # picture y down -> up
+    rel_s = (hP[:, 0] - fP[:, 0]) * sc
+    hW = (W[:, 23] + W[:, 24]) / 2; fW = (W[:, 27] + W[:, 28]) / 2
+    want_v = _band(rel_v) - _band(hW[:, 2] - fW[:, 2])
+    want_s = _band(rel_s) - _band(hW[:, 0] - fW[:, 0])
+    # confidence: hips seen, not in a turn, fade at the clip ends and the loop seam
+    wgt = np.clip((vis - 0.4) / 0.3, 0, 1)
+    if SPIN_MASK is not None and len(SPIN_MASK) == n:
+        sp = np.convolve(np.pad(SPIN_MASK.astype(float), 8, mode="edge"), np.ones(17) / 17, mode="valid")
+        wgt *= 1 - np.clip(sp * 2, 0, 1)
+    # ...nor while the body turns fast (bounce + spin pushed the hands past Roblox's speed limit)
+    hv = W[:, 24, :2] - W[:, 23, :2]
+    yr = np.abs(np.diff(np.unwrap(np.arctan2(hv[:, 1], hv[:, 0])), prepend=0.0))
+    yr = np.degrees(np.convolve(np.pad(yr, 4, mode="edge"), np.ones(9) / 9, mode="valid"))
+    wgt *= 1 - np.clip((yr - 3.0) / 3.0, 0, 1)
+    # ...nor where a hand or foot already moves near the speed limit (~1 stud = 0.28 torso lengths / frame)
+    ext = np.linalg.norm(np.diff(W[:, [15, 16, 27, 28]], axis=0, prepend=W[:1, [15, 16, 27, 28]]), axis=2).max(1) / max(tlW, 1e-6)
+    ext = np.convolve(np.pad(ext, 4, mode="edge"), np.ones(9) / 9, mode="valid")
+    wgt *= 1 - np.clip((ext - 0.08) / 0.08, 0, 1)
+    for e in (c0, c1):
+        for k in range(max(0, e - 6), min(n, e + 7)):
+            wgt[k] *= abs(k - e) / 6.0
+    # a bounce never deeper than a quarter of the knee travel
+    lim = 0.12 * tlW
+    dz = np.clip(want_v * GROOVE * wgt, -lim, lim)
+    dx = np.clip(want_s * GROOVE * GROOVE_SIDE * wgt, -lim, lim)
+    legs = (25, 26, 27, 28, 29, 30, 31, 32)
+    upper = [j for j in range(W.shape[1]) if j not in legs]
+    W[:, upper, 2] += dz[:, None]
+    W[:, upper, 0] += dx[:, None]
+    for hp, kn, an in ((23, 25, 27), (24, 26, 28)):
+        L1 = float(np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1)))
+        L2 = float(np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1)))
+        pole = W[:, kn] - (W[:, hp] + W[:, an]) / 2 + np.array([0, 0.02, 0])
+        knee, ank = _ik_knee(W[:, hp], W[:, an], L1, L2, pole)
+        act = (np.abs(dz) + np.abs(dx)) > 1e-4                 # only where a bounce was put in
+        d_ = (ank - W[:, an]) * act[:, None]
+        W[act, kn] = knee[act]
+        for j in (an, an + 2, an + 4):
+            W[:, j] += d_
+    return {"groove_naik_turun_cm": round(float(np.std(dz) * 100), 1), "groove_samping_cm": round(float(np.std(dx) * 100), 1)}
+
+
 def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = None) -> dict:
     st = load_settings(video, overrides)
     d = np.load(pose_npz)
@@ -1592,6 +1709,7 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     hidden_fixed = bridge_hidden_arms(W, I)
     torso_turn = anchor_torso(W, I, Wd, Hd)
     anchor_limbs(W, I, Wd, Hd, depth_keep=float(os.environ.get("ORNA_DEPTH_KEEP", "1.0")))
+    head_fix = anchor_head(W, I, Wd, Hd)
     grounded = ground_feet(W, I, Wd, Hd)
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
     depthf = np.full(len(W), st.kedalaman)
@@ -1616,9 +1734,11 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         loop_blend(W, c0, c1, W[c0].copy())
 
     win = 9 if len(W) > 9 else (len(W) // 2) * 2 - 1
+    I_raw = I.copy()
     if win >= 5:
         W = savgol_filter(W, win, 2, axis=0)
         I = savgol_filter(I, win, 2, axis=0)
+    groove = groove_restore(W, I_raw, Wd, Hd, c0, c1) if GROOVE > 0 else {}
     depthf = np.convolve(np.pad(depthf, 4, mode="edge"), np.ones(9) / 9, mode="valid")
 
     hip = (I[:, 23, :2] + I[:, 24, :2]) / 2
@@ -1685,6 +1805,8 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
                         I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg], spin_sup=SPIN_SUP[seg])
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
+        "groove": groove,
+        "kepala": head_fix,
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),
                     "frames": c1 - c0 + 1, "mode": mode, "titik_loop": loop_fit},
         "video_seconds": round(len(W) / FPS, 2),
