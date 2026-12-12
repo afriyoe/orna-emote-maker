@@ -1,9 +1,8 @@
 {
   "name": "trend_antimoitu53n71",
   "video": "input/trend_antimoitu53n71.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 09:55 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@antimoitu53n71/video/7715476731976551701",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 2.6,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 3.0,
     "end_s": 12.07,
@@ -53,8 +57,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.0,
-      "asli": 0.0
+      "halus": 0.08000000000000002,
+      "asli": 0.75
     }
   },
   "validation": {
@@ -65,14 +69,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.434,
+        "value": 0.478,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.589,
+        "value": 0.531,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -84,7 +88,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.69,
+        "value": 0.4,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -131,7 +135,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -139,7 +143,7 @@
           "0-1": 0.0,
           "1-2": 0.0,
           "2-3": 0.0,
-          "3-4": 0.0,
+          "3-4": 3.0,
           "4-5": 0.0,
           "5-6": 0.0,
           "6-7": 0.0,
