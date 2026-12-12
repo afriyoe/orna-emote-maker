@@ -1,9 +1,8 @@
 {
   "name": "trend_fionnacaroline",
   "video": "input/trend_fionnacaroline.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 09:56 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@fionnacaroline/video/7712486400528026898",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 0.6,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 2.63,
     "end_s": 12.13,
@@ -53,8 +57,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 2.77,
-      "asli": 3.34
+      "halus": 3.89,
+      "asli": 4.0600000000000005
     }
   },
   "validation": {
@@ -65,7 +69,7 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.786,
+        "value": 0.814,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
@@ -84,7 +88,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.26,
+        "value": 0.22,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
@@ -96,16 +100,17 @@
         "warn": true,
         "detail": {
           "LeftHand~Head": 1.1,
-          "RightHand~Head": 0.4
+          "RightHand~Head": 0.7,
+          "LeftHand~LeftUpperLeg": 0.4
         }
       },
       "tembus_badan_persen": {
-        "value": 1.4,
+        "value": 1.8,
         "limit": "0 (siku/lengan/tangan masuk badan)",
         "ok": true,
         "warn": false,
         "detail": {
-          "LeftHand": 1.4
+          "LeftHand": 1.8
         }
       },
       "terpelintir_persen": {
@@ -130,23 +135,23 @@
         "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 1.4,
+        "value": 1.8,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 4.1,
+        "value": 7.7,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
         "per_detik": {
-          "0-1": 20.0,
-          "1-2": 13.0,
+          "0-1": 33.0,
+          "1-2": 20.0,
           "2-3": 0.0,
           "3-4": 0.0,
           "4-5": 0.0,
-          "5-6": 0.0,
+          "5-6": 13.0,
           "6-7": 3.0,
           "7-8": 0.0,
           "8-9": 0.0,
