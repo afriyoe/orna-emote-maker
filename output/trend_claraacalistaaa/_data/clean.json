@@ -8,41 +8,46 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 3.6,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
-    "start_s": 3.87,
-    "end_s": 13.03,
-    "frames": 275,
+    "start_s": 3.77,
+    "end_s": 12.97,
+    "frames": 276,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.424,
-      "jarak_pose_sesudah": 0.28
+      "jarak_pose_sebelum": 0.405,
+      "jarak_pose_sesudah": 0.209
     }
   },
   "video_seconds": 14.73,
-  "tracked_ratio": 0.998,
-  "orang_di_video": 3,
+  "tracked_ratio": 0.867,
+  "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "depan_belakang_dibalik_frame": 0,
   "putaran_teknik_dansa": [],
-  "tangan_tertutup_diisi_frame": 5,
+  "tangan_tertutup_diisi_frame": 38,
   "kaki_terlihat": {
-    "L": 0.39,
-    "R": 0.4,
-    "naik_turun_cm": 2.0
+    "L": 0.3,
+    "R": 0.3,
+    "naik_turun_cm": 1.5
   },
   "kaki_menapak": {
-    "kaki_dipijak_dibetulkan_frame": 24
+    "kaki_dipijak_dibetulkan_frame": 3
   },
   "badan_putar_dari_gambar": {
     "bahu_putar_median_derajat": [
-      13.4,
-      13.9
+      4.6,
+      7.8
     ],
     "pinggul_putar_median_derajat": [
-      14.0,
-      16.2
+      21.0,
+      21.5
     ]
   },
-  "siku_dibetulkan_frame": 110,
+  "siku_dibetulkan_frame": 6,
   "turns_repaired": []
 }

@@ -1,9 +1,8 @@
 {
   "name": "trend_claraacalistaaa",
   "video": "input/trend_claraacalistaaa.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 09:55 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@claraacalistaaa/video/7712433347351301394",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,69 +12,74 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 3.6,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
-    "start_s": 3.87,
-    "end_s": 13.03,
-    "frames": 275,
+    "start_s": 3.77,
+    "end_s": 12.97,
+    "frames": 276,
     "mode": "otomatis (bagian paling aktif)",
     "titik_loop": {
-      "jarak_pose_sebelum": 0.424,
-      "jarak_pose_sesudah": 0.28
+      "jarak_pose_sebelum": 0.405,
+      "jarak_pose_sesudah": 0.209
     }
   },
   "video_seconds": 14.73,
-  "tracked_ratio": 0.998,
-  "orang_di_video": 3,
+  "tracked_ratio": 0.867,
+  "orang_di_video": 2,
   "lr_swaps_fixed": 0,
   "depan_belakang_dibalik_frame": 0,
   "putaran_teknik_dansa": [],
-  "tangan_tertutup_diisi_frame": 5,
+  "tangan_tertutup_diisi_frame": 38,
   "kaki_terlihat": {
-    "L": 0.39,
-    "R": 0.4,
-    "naik_turun_cm": 2.0
+    "L": 0.3,
+    "R": 0.3,
+    "naik_turun_cm": 1.5
   },
   "kaki_menapak": {
-    "kaki_dipijak_dibetulkan_frame": 24
+    "kaki_dipijak_dibetulkan_frame": 3
   },
   "badan_putar_dari_gambar": {
     "bahu_putar_median_derajat": [
-      13.4,
-      13.9
+      4.6,
+      7.8
     ],
     "pinggul_putar_median_derajat": [
-      14.0,
-      16.2
+      21.0,
+      21.5
     ]
   },
-  "siku_dibetulkan_frame": 110,
+  "siku_dibetulkan_frame": 6,
   "turns_repaired": [],
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.4,
-      "asli": 0.7
+      "halus": 0.5700000000000001,
+      "asli": 0.5700000000000001
     }
   },
   "validation": {
     "checks": {
       "durasi_detik": {
-        "value": 9.13,
+        "value": 9.17,
         "limit": "< 10",
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.807,
+        "value": 0.766,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.479,
+        "value": 0.619,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
-        "warn": false
+        "warn": true
       },
       "sambungan_loop_derajat": {
         "value": 0.0,
@@ -84,17 +88,19 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 0.52,
+        "value": 0.48,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.0,
+        "value": 0.7,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "LeftUpperLeg~RightLowerLeg": 0.7
+        }
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -118,22 +124,20 @@
         "detail": {}
       },
       "gerak_patah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftHand": 0.4
-        }
+        "detail": {}
       },
       "frame_bermasalah_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 0.0,
+        "value": 1.1,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -143,7 +147,7 @@
           "2-3": 0.0,
           "3-4": 0.0,
           "4-5": 0.0,
-          "5-6": 0.0,
+          "5-6": 10.0,
           "6-7": 0.0,
           "7-8": 0.0,
           "8-9": 0.0,
@@ -152,8 +156,8 @@
       }
     },
     "bake": {
-      "keyframes": 275,
-      "seconds": 9.133
+      "keyframes": 276,
+      "seconds": 9.167
     },
     "blender": "5.2.1 LTS"
   }
