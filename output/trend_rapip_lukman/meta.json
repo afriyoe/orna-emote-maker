@@ -1,9 +1,8 @@
 {
   "name": "trend_rapip_lukman",
   "video": "input/trend_rapip_lukman.mp4",
-  "created": "2026-12-12 01:09 WIB",
+  "created": "2026-12-12 09:55 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@rapip_lukman/video/7717983165201059093",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 1.1,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 2.9,
     "end_s": 11.53,
@@ -53,8 +57,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 0.2,
-      "asli": 0.2
+      "halus": 0.08000000000000002,
+      "asli": 0.0
     }
   },
   "validation": {
@@ -65,14 +69,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.436,
+        "value": 0.541,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 0
       },
       "geser_badan_maks_stud": {
-        "value": 0.462,
+        "value": 0.479,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": false
@@ -84,19 +88,17 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 1.6,
+        "value": 0.36,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
-        "warn": true
+        "warn": false
       },
       "tembus_mesh_persen": {
-        "value": 0.4,
+        "value": 0.0,
         "limit": "0 (mesh asli patung: lengan/kaki masuk badan)",
         "ok": true,
         "warn": false,
-        "detail": {
-          "LeftLowerLeg~RightFoot": 0.4
-        }
+        "detail": {}
       },
       "tembus_badan_persen": {
         "value": 0.0,
@@ -133,7 +135,7 @@
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": false,
@@ -145,7 +147,7 @@
           "4-5": 0.0,
           "5-6": 0.0,
           "6-7": 0.0,
-          "7-8": 0.0,
+          "7-8": 3.0,
           "8-9": 0.0
         }
       }
