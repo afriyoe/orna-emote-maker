@@ -1,9 +1,8 @@
 {
   "name": "trend_thisisnoteem",
   "video": "input/trend_thisisnoteem.mp4",
-  "created": "2026-12-12 01:03 WIB",
+  "created": "2026-12-12 10:09 WIB",
   "status": "ok",
-  "source_url": "https://www.tiktok.com/@thisisnoteem/video/7717599736697490709",
   "settings": {
     "orang": "terbesar",
     "mulai": "auto",
@@ -13,6 +12,11 @@
     "kedalaman": 0.55,
     "rig": "rthro"
   },
+  "groove": {
+    "groove_naik_turun_cm": 1.5,
+    "groove_samping_cm": 0.0
+  },
+  "kepala": {},
   "segment": {
     "start_s": 3.8,
     "end_s": 13.3,
@@ -109,8 +113,8 @@
   "varian": {
     "dipilih": "halus",
     "skor": {
-      "halus": 13.11,
-      "asli": 14.900000000000002
+      "halus": 13.329999999999998,
+      "asli": 14.56
     }
   },
   "validation": {
@@ -121,14 +125,14 @@
         "ok": true
       },
       "gerak_tercepat_stud_per_frame": {
-        "value": 0.814,
+        "value": 0.846,
         "limit": "< 1.0",
         "ok": true,
         "warn": false,
         "dihaluskan_otomatis": 11
       },
       "geser_badan_maks_stud": {
-        "value": 0.725,
+        "value": 0.718,
         "limit": "sekecil mungkin (< 1.0)",
         "ok": true,
         "warn": true
@@ -140,7 +144,7 @@
         "warn": false
       },
       "kaki_meluncur_stud_per_detik": {
-        "value": 2.52,
+        "value": 3.48,
         "limit": "kecil (telapak menapak diam)",
         "ok": true,
         "warn": true
@@ -152,9 +156,10 @@
         "warn": true,
         "detail": {
           "RightUpperArm~Head": 6.3,
+          "LeftUpperLeg~RightLowerLeg": 1.1,
           "LeftLowerLeg~RightUpperLeg": 1.1,
-          "LeftUpperLeg~RightLowerLeg": 0.7,
-          "LeftLowerLeg~RightFoot": 0.4,
+          "LeftHand~LeftUpperLeg": 1.1,
+          "LeftLowerLeg~RightFoot": 0.7,
           "LeftLowerLeg~RightLowerLeg": 0.4
         }
       },
@@ -182,20 +187,23 @@
         }
       },
       "gerak_patah_persen": {
-        "value": 0.0,
+        "value": 0.4,
         "limit": "0 (berputar > 35° per frame)",
         "ok": true,
         "warn": false,
-        "detail": {}
+        "detail": {
+          "RightLowerArm": 0.4,
+          "RightUpperArm": 0.4
+        }
       },
       "frame_bermasalah_persen": {
-        "value": 1.1,
+        "value": 1.4,
         "limit": "kecil (dicek di badan blocky + manusia tinggi)",
         "ok": true,
         "warn": false
       },
       "beda_dengan_video_persen": {
-        "value": 44.3,
+        "value": 43.9,
         "limit": "kecil (dibanding gerak di video)",
         "ok": true,
         "warn": true,
@@ -207,7 +215,7 @@
           "4-5": 20.0,
           "5-6": 0.0,
           "6-7": 53.0,
-          "7-8": 60.0,
+          "7-8": 57.0,
           "8-9": 63.0,
           "9-10": 7.0
         }
