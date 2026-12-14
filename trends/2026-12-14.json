@@ -1,0 +1,76 @@
+{
+ "tanggal": "2026-12-14",
+ "dibuat": "2026-12-14 07:48 WIB",
+ "hashtags": [
+  "dancechallenge",
+  "dancetrend",
+  "trenddance",
+  "tiktokdance",
+  "jedagjedug"
+ ],
+ "items": [
+  {
+   "id": "7718932312531995917",
+   "url": "https://www.tiktok.com/@happyhappygaltv/video/7718932312531995917",
+   "author": "happyhappygaltv",
+   "desc": "Always Trolling #trend #dance #fortnite #happyhappygal @Crackly @Hotrodd ",
+   "music": "som original",
+   "music_author": "JOHNE HITS | NOSTALGIA",
+   "plays": 73700,
+   "likes": 9265,
+   "created": "2026-12-13T23:19:51+00:00",
+   "duration": 14.0,
+   "sound_key": "somoriginaljohnehitsnostalgia",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 1,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7718932312531995917.jpg"
+  },
+  {
+   "id": "7718905428712754452",
+   "url": "https://www.tiktok.com/@olivia.alwaysss/video/7718905428712754452",
+   "author": "olivia.alwaysss",
+   "desc": "💓 #dancechallenge #makemefamous #newtiktokdance #tiktokdance #famous | tiktok dances | popular tiktok dances | famous",
+   "music": "som original",
+   "music_author": "₊⊹",
+   "plays": 4652,
+   "likes": 288,
+   "created": "2026-12-13T21:35:28+00:00",
+   "duration": 15.0,
+   "sound_key": "somoriginal",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7718905428712754452.jpg"
+  }
+ ],
+ "ditolak": [
+  {
+   "url": "https://www.tiktok.com/@elri.fiat.joy/video/7711246709623393544",
+   "alasan": "video kolase/layar terbagi (grid 5.8)"
+  },
+  {
+   "url": "https://www.tiktok.com/@tikcutee3/video/7711749482261613845",
+   "alasan": "badan terlihat jelas hanya di 0% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@baalfyyp/video/7712015793965305095",
+   "alasan": "video kolase/layar terbagi (grid 9.6)"
+  },
+  {
+   "url": "https://www.tiktok.com/@kzwnrp/video/7713951737882742038",
+   "alasan": "kaki terlihat hanya di 8% frame (harus badan penuh)"
+  },
+  {
+   "url": "https://www.tiktok.com/@jacobbyourfav/video/7718953754308906270",
+   "alasan": "kaki terlihat hanya di 0% frame (harus badan penuh)"
+  },
+  {
+   "url": "https://www.tiktok.com/@sweet.girls291/video/7718952008392117525",
+   "alasan": "badan terlihat jelas hanya di 8% frame"
+  }
+ ],
+ "kandidat": 68
+}
