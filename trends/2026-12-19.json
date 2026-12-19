@@ -1,0 +1,104 @@
+{
+ "tanggal": "2026-12-19",
+ "dibuat": "2026-12-19 23:48 WIB",
+ "hashtags": [
+  "dancechallenge",
+  "dancetrend",
+  "trenddance",
+  "tiktokdance",
+  "jedagjedug"
+ ],
+ "items": [
+  {
+   "id": "7717148230194138374",
+   "url": "https://www.tiktok.com/@rubibabe_/video/7717148230194138374",
+   "author": "rubibabe_",
+   "desc": "Bom bom bang @Noor #dance #trend #tiktok #blowthisup ",
+   "music": "sonido original",
+   "music_author": "jbdrew7",
+   "plays": 2200000,
+   "likes": 43700,
+   "created": "2026-12-09T03:56:38+00:00",
+   "duration": 15.0,
+   "sound_key": "sonidooriginaljbdrew7",
+   "umur_hari": 10,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7717148230194138374.jpg"
+  },
+  {
+   "id": "7717723623510789398",
+   "url": "https://www.tiktok.com/@barni_2332/video/7717723623510789398",
+   "author": "barni_2332",
+   "desc": "#fyp #challenge #trend #dance ",
+   "music": "original sound - South Force",
+   "music_author": "South Force",
+   "plays": 500200,
+   "likes": 28700,
+   "created": "2026-12-10T17:09:24+00:00",
+   "duration": 17.0,
+   "sound_key": "originalsoundsouthforcesouthforce",
+   "umur_hari": 8,
+   "badan": "kaki",
+   "orang": 3,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7717723623510789398.jpg"
+  },
+  {
+   "id": "7719812789505707265",
+   "url": "https://www.tiktok.com/@4huruhara/video/7719812789505707265",
+   "author": "4huruhara",
+   "desc": "#trendtiktok #dancetiktok #trend #viral #fyp",
+   "music": "suara asli - Ej4HIHU-",
+   "music_author": "Ej4HIHU-",
+   "plays": 134100,
+   "likes": 10700,
+   "created": "2026-12-16T08:16:30+00:00",
+   "duration": 12.0,
+   "sound_key": "suaraasliej4hihuej4hihu",
+   "umur_hari": 3,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7719812789505707265.jpg"
+  },
+  {
+   "id": "7720999520741428501",
+   "url": "https://www.tiktok.com/@magichour0120/video/7720999520741428501",
+   "author": "magichour0120",
+   "desc": "This choreography works for this song too! 😆🖐🏻✨ #husshusshuss #CORTIS #redred #dance #trend",
+   "music": "HUSS HUSS HUSS PHONK X JERSEY",
+   "music_author": "djfunkyehh",
+   "plays": 51900,
+   "likes": 6155,
+   "created": "2026-12-19T13:01:40+00:00",
+   "duration": 9.0,
+   "sound_key": "husshusshussphonkxjerseydjfunkyehh",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 2,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7720999520741428501.jpg"
+  }
+ ],
+ "ditolak": [
+  {
+   "url": "https://www.tiktok.com/@sidequestkt_/video/7714683624221723911",
+   "alasan": "badan terlihat jelas hanya di 0% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@claraacalistaaa/video/7714259477179944210",
+   "alasan": "video kolase/layar terbagi (grid 7.0)"
+  },
+  {
+   "url": "https://www.tiktok.com/@itzzme.ye/video/7714634991933672724",
+   "alasan": "badan terlihat jelas hanya di 25% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@kchie_sukabumi/video/7720988962558446866",
+   "alasan": "video kolase/layar terbagi (grid 12.4)"
+  }
+ ],
+ "kandidat": 67
+}
