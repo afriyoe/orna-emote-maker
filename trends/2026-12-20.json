@@ -1,0 +1,46 @@
+{
+ "tanggal": "2026-12-20",
+ "dibuat": "2026-12-20 07:47 WIB",
+ "hashtags": [
+  "dancechallenge",
+  "dancetrend",
+  "trenddance",
+  "tiktokdance",
+  "jedagjedug"
+ ],
+ "items": [
+  {
+   "id": "7721104935353437473",
+   "url": "https://www.tiktok.com/@melissa_liveacc1/video/7721104935353437473",
+   "author": "melissa_liveacc1",
+   "desc": "#dance #trend #fyp ",
+   "music": "original sound",
+   "music_author": "R!",
+   "plays": 493400,
+   "likes": 70900,
+   "created": "2026-12-19T19:50:43+00:00",
+   "duration": 23.0,
+   "sound_key": "originalsoundr",
+   "umur_hari": 0,
+   "badan": "kaki",
+   "orang": 1,
+   "frame_terlihat": 1.0,
+   "cover": "trends/covers/7721104935353437473.jpg"
+  }
+ ],
+ "ditolak": [
+  {
+   "url": "https://www.tiktok.com/@sidequestkt_/video/7714683624221723911",
+   "alasan": "badan terlihat jelas hanya di 0% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@sxnndy/video/7715726005243071796",
+   "alasan": "badan terlihat jelas hanya di 25% frame"
+  },
+  {
+   "url": "https://www.tiktok.com/@laayinn/video/7721153938707287304",
+   "alasan": "video kolase/layar terbagi (grid 15.4)"
+  }
+ ],
+ "kandidat": 64
+}
