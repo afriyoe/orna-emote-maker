@@ -52,8 +52,13 @@ class Settings:
         aliases = {"right": "kanan", "left": "kiri", "center": "tengah", "largest": "terbesar",
                    "besar": "terbesar"}
         s.orang = aliases.get(s.orang, s.orang)
-        if s.orang not in PERSON_CHOICES:
-            raise SettingsError(f"'orang' harus salah satu dari {sorted(PERSON_CHOICES)}, bukan '{self.orang}'")
+        try:                       # "0.57" = the person standing at 57% of the picture width
+            posisi = 0.0 < float(s.orang.replace(",", ".")) < 1.0
+            s.orang = s.orang.replace(",", ".")
+        except ValueError:
+            posisi = False
+        if not posisi and s.orang not in PERSON_CHOICES:
+            raise SettingsError(f"'orang' harus salah satu dari {sorted(PERSON_CHOICES)} atau posisi 0-1 (contoh 0.57), bukan '{self.orang}'")
         if isinstance(s.mulai, str) and s.mulai.strip().lower() in ("", "auto", "otomatis"):
             s.mulai = "auto"
         else:

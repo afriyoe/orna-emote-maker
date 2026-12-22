@@ -129,6 +129,18 @@ def count_people(video: Path, model: Path, samples: int = 16) -> int:
     return max(1, counts[1] if len(counts) > 1 else counts[0])
 
 
+def _focus_x(rule: str):
+    """'0.55' = follow the person standing at 55% of the picture width (crowded videos)."""
+    try:
+        x = float(rule)
+    except ValueError:
+        return None
+    return x if 0.0 < x < 1.0 else None
+
+
+FOCUS_HALF = 0.22      # half width of the strip searched around the chosen person (share of the width)
+
+
 SEGS = {"torso": None, "thigh": [(23, 25), (24, 26)], "shin": [(25, 27), (26, 28)], "arm": [(11, 13), (12, 14)]}
 
 
@@ -204,7 +216,13 @@ def _parse(res, hsv, W, H, box=None, flip=False):
     return out
 
 
-def _detect_all(video: Path, model: Path):
+def _level(q) -> bool:
+    """Hips roughly level and shoulders apart: a skeleton not mixed up with the neighbour's body."""
+    I = q["img"]
+    return abs(I[23, 1] - I[24, 1]) < 0.3 * q["torso"] and abs(I[11, 0] - I[12, 0]) > 0.02
+
+
+def _detect_all(video: Path, model: Path, focus=None):
     """Every person in every frame (full frame, independent detections). Skeletons with the hips above the
     shoulders are MediaPipe mistakes (blurred face, hair over the body) and are dropped. Frames left empty
     are tried again on a close crop around the last person seen, and mirrored: that often finds them."""
@@ -213,7 +231,7 @@ def _detect_all(video: Path, model: Path):
     det = _landmarker(model, vision.RunningMode.IMAGE, 5, masks=SEG_MASKS)
     frames = []
     last_box = None
-
+    fx = focus
 
     try:
         while True:
@@ -223,6 +241,22 @@ def _detect_all(video: Path, model: Path):
             rgb = np.ascontiguousarray(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
             hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
             cands = _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)), hsv, W, H)
+            if focus is not None:
+                # dancers shoulder to shoulder: the full picture often misses the chosen one, a strip
+                # around them does not. Strip results replace the full-frame duplicates.
+                X0 = int(max(0, fx - FOCUS_HALF) * W); X1 = int(min(1, fx + FOCUS_HALF) * W)
+                near = []
+                for flip in (False, True):
+                    c = rgb[:, X0:X1]; c = np.ascontiguousarray(c[:, ::-1] if flip else c)
+                    near = [q for q in _parse(det.detect(mp.Image(image_format=mp.ImageFormat.SRGB, data=c)), hsv,
+                                              W, H, (X0, 0, X1 - X0, H), flip) if abs(q["sh"][0] - fx) < 0.12] + near
+                    if any(_level(q) for q in near):
+                        break
+                near = [q for q in near if _level(q)] or near
+                cands = near + [q for q in cands if all(np.linalg.norm(q["hip"] - r["hip"]) > 0.05 for r in near)]
+                if near:
+                    q = min(near, key=lambda q: abs(q["sh"][0] - fx))
+                    fx = 0.97 * fx + 0.03 * float(q["sh"][0])
             if not cands and last_box is not None:
                 X0, Y0, X1, Y1 = last_box
                 crop = rgb[Y0:Y1, X0:X1]
@@ -525,8 +559,15 @@ def _fix_jumps(frames, choice, W, H, win: int = 15):
 
 def track(video: Path, model: Path, rule: str, out: Path, rtm: Path | None = None) -> dict:
     cap = cv2.VideoCapture(str(video)); n_est = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)); cap.release()
-    hx, hy, _ = pick_initial(video, model, rule)
-    frames, W, H = _detect_all(video, model)
+    focus = _focus_x(rule)
+    if focus is None:
+        hx, hy, _ = pick_initial(video, model, rule)
+    frames, W, H = _detect_all(video, model, focus)
+    if focus is not None:
+        near = [q for C in frames[:45] for q in C if abs(q["sh"][0] - focus) < 0.12]
+        if not near:
+            raise RuntimeError(f"Tidak ada orang di posisi {focus:.0%} lebar gambar pada awal video.")
+        hx, hy = np.median([q["hip"] for q in near], axis=0)
     choice = _select_track(frames, W, H, np.array([hx, hy]))
     for _ in range(2):                       # look again where the dancer went missing, then re-select
         if not _rescue_gaps(video, model, frames, choice, W, H):
