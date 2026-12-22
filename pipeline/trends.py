@@ -131,6 +131,28 @@ def split_screen(video: Path, samples: int = 12) -> float:
 SPLIT_LIMIT = 5.0
 
 
+def collage(video: Path, samples: int = 10) -> bool:
+    """2x2 grids whose panels differ in brightness slip under split_screen. A grid has a straight edge
+    running along most of the centre column AND the centre row, or panels that are copies of each other.
+    Checked on the 36 input videos: grids 0.56-0.84 of the height, everything else <= 0.26."""
+    cap = cv2.VideoCapture(str(video)); n = int(cap.get(cv2.CAP_PROP_FRAME_COUNT)) or 1
+    V, H, S = [], [], []
+    for i in np.linspace(n * 0.1, n * 0.9, samples).astype(int):
+        cap.set(cv2.CAP_PROP_POS_FRAMES, int(i)); ok, img = cap.read()
+        if not ok:
+            continue
+        g = cv2.cvtColor(cv2.resize(img, (272, 480)), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        q = [g[:240, :136], g[:240, 136:], g[240:, :136], g[240:, 136:]]
+        S.append(max(np.corrcoef(q[a].ravel(), q[b].ravel())[0, 1] for a, b in ((0, 1), (0, 2), (0, 3), (1, 2))))
+        V.append(np.abs(np.diff(g, axis=1))); H.append(np.abs(np.diff(g, axis=0)))
+    cap.release()
+    if not V:
+        return False
+    v, h = np.median(V, 0), np.median(H, 0)
+    lv = max((v[:, k] > 8).mean() for k in range(130, 142)); lh = max((h[k] > 8).mean() for k in range(200, 280))
+    return bool((lv > 0.4 and lh > 0.55) or np.median(S) > 0.85)
+
+
 # ---------------------------------------------------------------- body check
 def body_check(video: Path, det, samples: int = 12) -> dict:
     """How clearly is the best-visible person shown? paha = head to thighs, kaki = down to the feet."""
@@ -156,9 +178,11 @@ def body_check(video: Path, det, samples: int = 12) -> dict:
             cnt += 1
             upper = ok(lm, 0) and ok(lm, 11) and ok(lm, 12) and ok(lm, 23) and ok(lm, 24)
             hip_y = (lm[23].y + lm[24].y) / 2
-            # legs: MediaPipe's visibility is low for baggy pants, so judge by position in the frame
+            # feet: MediaPipe invents hidden legs and squeezes them into the frame, so position alone passed
+            # waist-up videos; the ankles' visibility separates them (seen >= 0.49, cut off <= 0.22)
             if upper and hip_y < 0.9:                       # some thigh below the hips is on screen
-                feet = all(-0.01 <= lm[k].x <= 1.01 and lm[k].y <= 1.0 for k in (27, 28))
+                feet = all(-0.01 <= lm[k].x <= 1.01 and lm[k].y <= 1.0 for k in (27, 28)) and \
+                    (lm[27].visibility + lm[28].visibility) / 2 > 0.35
                 best = max(best, 2 if feet else 1)
         people.append(cnt)
         paha += best >= 1; kaki += best >= 2
@@ -166,7 +190,7 @@ def body_check(video: Path, det, samples: int = 12) -> dict:
     if not used:
         return {"ok": False, "alasan": "video tidak terbaca"}
     rp, rk = paha / used, kaki / used
-    return {"ok": rp >= 0.6, "level": "kaki" if rk >= 0.5 else "paha", "frame_terlihat": round(rp, 2),
+    return {"ok": rp >= 0.6, "level": "kaki" if rk >= 0.55 else "paha", "frame_terlihat": round(rp, 2),
             "frame_kaki": round(rk, 2), "orang": int(np.percentile(people, 75)) if people else 0,
             "alasan": "" if rp >= 0.6 else f"badan terlihat jelas hanya di {rp:.0%} frame"}
 
@@ -283,6 +307,8 @@ def main(argv=None) -> int:
                 if sp >= SPLIT_LIMIT:
                     rejected.append({"url": c["url"], "alasan": f"video kolase/layar terbagi (grid {sp:.1f})"})
                     vid.unlink(missing_ok=True); continue
+                if collage(vid):
+                    rejected.append({"url": c["url"], "alasan": "video kolase (panel 2x2)"}); vid.unlink(missing_ok=True); continue
                 chk = body_check(vid, det)
                 if not chk["ok"]:
                     rejected.append({"url": c["url"], "alasan": chk["alasan"]}); vid.unlink(missing_ok=True); continue

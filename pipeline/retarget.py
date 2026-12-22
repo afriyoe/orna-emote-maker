@@ -470,6 +470,12 @@ class Retargeter:
                     zfloor = max(zfloor, zr)
                 for s_ in down:
                     tgt[s_] = Vector((tgt[s_].x, tgt[s_].y, zfloor))
+            # a foot on its ball: the ankle rises with the heel, the ball stays on the floor
+            hu = _MOTION_I.get("heel_up")
+            if hu is not None and self.cur_i < len(hu):
+                for s_, j in (("L", 0), ("R", 1)):
+                    if hu[self.cur_i, j] > 0.5:
+                        tgt[s_] = tgt[s_] + Vector((0, 0, 0.12 * leg * math.sin(math.radians(float(hu[self.cur_i, j])))))
         # Roblox: the body may not travel far from its start, a deep crouch counts too -> soft-limit how far
         # the hips sink below standing (legs straighten a little, the bend still reads)
         H0 = max(hip["L"].z, hip["R"].z)
@@ -573,6 +579,9 @@ class Retargeter:
             and bool(vc[self.cur_i, 0 if s == "L" else 1])
         if planted:
             target = 0.0          # standing on the floor: sole flat
+            hu = _MOTION_I.get("heel_up")      # ...unless the free foot stands on its ball (on-beat legs)
+            if hu is not None and self.cur_i < len(hu):
+                target = math.radians(float(hu[self.cur_i, 0 if s == "L" else 1]))
         a = Rs @ Vector((0, 1, 0)); b = Rs @ Vector((0, 0, 1))
         # toe direction t(phi) = cos(phi) a + sin(phi) b ; want t.z = -sin(target)
         want = -math.sin(target)
@@ -2058,6 +2067,7 @@ def retarget(rig: Path, motion: Path, action_name: str, step: int = 2):
     if "I" in d:
         _MOTION_I["I"] = d["I"]; _MOTION_I["aspect"] = float(d["aspect"]) if "aspect" in d else 0.5625
         _MOTION_I["spin"] = d["spin"].astype(bool) if "spin" in d else None
+        _MOTION_I["heel_up"] = d["heel_up"] if "heel_up" in d else None
         _MOTION_I["spin_sup"] = d["spin_sup"].astype(int) if "spin_sup" in d else None
     n = len(W)
     keys = list(range(0, n, step))

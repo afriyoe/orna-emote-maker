@@ -1639,6 +1639,96 @@ def _band(x: np.ndarray, s_hi: float = 0.8, s_lo: float = 4.0) -> np.ndarray:
     return g(x, s_hi) - g(x, s_lo)
 
 
+BEAT_LEGS = float(os.environ.get("ORNA_BEAT_LEGS", "1.0"))      # strength of the on-beat legs where the video hides them
+BEAT_SWAY = float(os.environ.get("ORNA_BEAT_SWAY", "0.07"))     # hip sway to each side, m
+BEAT_DIP = float(os.environ.get("ORNA_BEAT_DIP", "0.045"))      # knee dip on the beat, x leg
+BEAT_HEEL = float(os.environ.get("ORNA_BEAT_HEEL", "0.075"))    # heel lift of the free foot, m
+BEAT_TILT = float(os.environ.get("ORNA_BEAT_TILT", "7"))        # pelvis drop towards the free leg, deg
+BEAT_STANCE = float(os.environ.get("ORNA_BEAT_STANCE", "0.3"))  # feet outside the hip joints, x hip width
+
+
+HEEL_UP = None      # deg the heel is peeled off the floor per frame (L, R), read by retarget.py
+
+
+def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tuple[dict, np.ndarray]:
+    """Legs the video does not show (cut at the hips / thighs) were parked: two planted feet under an
+    upper body that danced - the "robot". A dancer keeps the beat with the legs, so they are made from the
+    song: the weight arrives on the other foot on the beat, the pelvis drops to the free side, the free
+    heel peels off the floor with the knee coming in, and both knees dip on every beat. Which foot starts
+    comes from the hip sway that is visible in the picture. Only as strong as the legs are hidden.
+    Returns (info, sideways hip shift in metres for the root)."""
+    n = len(W); zero = np.zeros(n)
+    seen = np.clip((I[:, [27, 28], 3].mean(1) - 0.22) / 0.2, 0, 1) * (I[:, [27, 28], 1].min(1) < 1.0)
+    # one decision per video part: legs flickering between two sources look worse than either
+    w = 1 - np.convolve(np.pad(seen, 30, mode="edge"), np.ones(61) / 61, mode="valid")
+    w = np.clip((w - 0.45) / 0.3, 0, 1) * BEAT_LEGS
+    if BEAT_LEGS <= 0 or n < 30 or w.max() < 0.05:
+        return {}, zero
+    import beats
+    bt, bpm, strength = beats.beat_times(Path(video))
+    src = "lagu"
+    if len(bt) < 6 or strength < 0.15:
+        bt = np.arange(0, n / FPS + 1, 0.55); bpm = 60 / 0.55; src = "tetap"
+    bf = bt * FPS
+    per = float(np.median(np.diff(bf)))
+    while bf[0] > 0:
+        bf = np.r_[bf[0] - per, bf]
+    while bf[-1] < n + per:
+        bf = np.r_[bf, bf[-1] + per]
+    m = 2 if per / FPS < 0.42 else 1                       # one weight change per 0.42-0.85 s
+    t = np.arange(n, dtype=float)
+    def ease(u): u = np.clip(u, 0, 1); return u * u * (3 - 2 * u)
+    def sway(first, sgn):
+        q = np.zeros(n); hit = bf[first::m]
+        for k in range(len(hit) - 1):
+            a, b = hit[k], hit[k + 1]; z = (t >= a) & (t < b); s0 = sgn * (-1) ** k
+            u = (t[z] - a) / (b - a)                       # stay, then travel to arrive on the next beat
+            q[z] = s0 * (1 - 2 * ease((u - 0.25) / 0.75))
+        return q
+    px = np.stack([I[..., 0] * Wd, I[..., 1] * Hd], axis=-1)
+    hip = (px[:, 23] + px[:, 24]) / 2
+    r = 12; hx = -hip[:, 0]; hx = hx - np.convolve(np.pad(hx, r, mode="edge"), np.ones(2 * r + 1) / (2 * r + 1), "valid")
+    best = max(((float((sway(f, 1) * hx * w).sum()), f) for f in range(m)), key=lambda v: abs(v[0]))
+    q = sway(best[1], 1 if best[0] >= 0 else -1)           # +1 = weight towards +x
+    ph = np.interp(t, bf, np.arange(len(bf)))
+    dip = (0.5 + 0.5 * np.cos(2 * np.pi * ph)) ** 1.5      # deepest on the beat
+    up = np.array([0, 0, 1.0])
+    hc = (W[:, 23] + W[:, 24]) / 2
+    hv = W[:, 24] - W[:, 23]; hw = np.linalg.norm(hv[:, :2], axis=1)
+    sx = np.where(np.abs(hv[:, 0]) > 1e-6, np.sign(hv[:, 0]), 1.0)    # body side that points to +x
+    shift = BEAT_SWAY * q * w * np.clip(np.abs(hv[:, 0]) / np.maximum(hw, 1e-6), 0.3, 1)
+    feet0 = {an: W[:, an].copy() for an in (27, 28)}
+    global HEEL_UP
+    HEEL_UP = np.zeros((n, 2))
+    # pelvis: the hip over the standing leg goes up, the free side drops
+    a = np.radians(BEAT_TILT) * q * w * sx
+    for j, s_ in ((23, -1.0), (24, 1.0)):
+        W[:, j, 2] += s_ * 0.5 * hw * np.tan(a)
+    f = np.cross(up, hv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
+    side_ax = hv.copy(); side_ax[:, 2] = 0; side_ax /= np.linalg.norm(side_ax, axis=1, keepdims=True) + 1e-9
+    for side, (hp, kn, an, he, to) in LEGS.items():
+        sg = 1.0 if side == "R" else -1.0
+        L1 = float(np.median(np.linalg.norm(W[:, kn] - W[:, hp], axis=1))); L2 = float(np.median(np.linalg.norm(W[:, an] - W[:, kn], axis=1)))
+        leg = L1 + L2
+        free = np.clip(-q * sx * sg, 0, 1)                 # 1 = this foot carries no weight
+        free = free * free * (3 - 2 * free)
+        # keep the depth of the dip the picture's hips asked for (bounce_legs), add the beat's own
+        low = np.minimum(feet0[27][:, 2], feet0[28][:, 2]) - hc[:, 2]
+        base = np.maximum(low, -0.975 * leg) + BEAT_DIP * leg * dip
+        ank = hc + side_ax * (sg * (0.5 + BEAT_STANCE) * hw)[:, None] + up * base[:, None]
+        ank[:, 0] -= shift                                 # feet stay while the hips travel
+        ank += up * (BEAT_HEEL * free)[:, None] + f * (0.35 * BEAT_HEEL * free)[:, None]
+        HEEL_UP[:, 0 if side == "L" else 1] = np.degrees(np.arcsin(np.clip(BEAT_HEEL * free / 0.17, 0, 0.7))) * w
+        pole = f + side_ax * (sg * (0.25 - 0.45 * free))[:, None]     # free knee turns in
+        knee, ank = _ik_knee(W[:, hp], ank, L1, L2, pole)
+        toe = ank + f * 0.15 - up * (0.07 + BEAT_HEEL * free)[:, None]
+        heel = ank - f * 0.05 - up * (0.05 - 0.2 * BEAT_HEEL * free)[:, None]
+        for idx, tg in ((kn, knee), (an, ank), (he, heel), (to, toe)):
+            W[:, idx] = W[:, idx] * (1 - w[:, None]) + tg * w[:, None]
+    return {"kaki_dari_ketukan_persen": round(float(100 * w.mean())), "bpm": round(bpm), "sumber": src,
+            "ketukan_jelas": round(strength, 2)}, shift
+
+
 def groove_restore(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, c0: int, c1: int) -> dict:
     """The dancer's groove: the hips bounce and sway against the feet on every beat (1.5-6 Hz). The 3D
     pose and the smoothing kept only 4-40 % of it (measured against the picture), so emotes walked through
@@ -1663,6 +1753,10 @@ def groove_restore(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, c0: int, c1: 
     want_s = _band(rel_s) - _band(hW[:, 0] - fW[:, 0])
     # confidence: hips seen, not in a turn, fade at the clip ends and the loop seam
     wgt = np.clip((vis - 0.4) / 0.3, 0, 1)
+    # feet not in the picture: there is nothing to compare the hips with (the difference read as "no
+    # bounce" and wiped out the bounce that was there) - those legs come from beat_legs
+    fw_ = np.clip((fvis - 0.35) / 0.2, 0, 1) * (np.maximum(I[:, 27, 1], I[:, 28, 1]) < 1.0)
+    wgt *= np.convolve(np.pad(fw_, 5, mode="edge"), np.ones(11) / 11, mode="valid")
     if SPIN_MASK is not None and len(SPIN_MASK) == n:
         sp = np.convolve(np.pad(SPIN_MASK.astype(float), 8, mode="edge"), np.ones(17) / 17, mode="valid")
         wgt *= 1 - np.clip(sp * 2, 0, 1)
@@ -1712,6 +1806,9 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     head_fix = anchor_head(W, I, Wd, Hd)
     grounded = ground_feet(W, I, Wd, Hd)
     legs_seen = legs_from_view(W, I, Wd, Hd, st.geser_badan)
+    global HEEL_UP
+    HEEL_UP = None
+    beat_info, beat_shift = beat_legs(W, I, Wd, Hd, video)
     depthf = np.full(len(W), st.kedalaman)
     mirrored = fix_depth_mirror(W, I)
     elbows_fixed = fix_elbow_depth(W)
@@ -1759,6 +1856,9 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
         rootx = -(travel * st.geser_badan + sway)
     else:
         rootx = -(hip[:, 0] - hip[c0, 0]) * Wd * scale * st.geser_badan  # image right = character's -X side
+    if np.any(beat_shift):
+        tl_ = float(np.median(np.linalg.norm((W[:, 11] + W[:, 12]) / 2 - (W[:, 23] + W[:, 24]) / 2, axis=1)))
+        rootx = rootx + beat_shift * RIGS[st.rig]["torso_len"] / max(tl_, 1e-6)
     if len(rootx) > 15:
         rootx = savgol_filter(rootx, 15, 2)
     rootx = rootx - rootx[c0]
@@ -1802,10 +1902,12 @@ def run(pose_npz: Path, video: Path, out_npz: Path, overrides: dict | None = Non
     yaw = np.interp(np.arange(len(W)), np.flatnonzero(g2), U2[g2])
     seg = slice(c0, c1 + 1)
     np.savez_compressed(out_npz, W=W[seg], rootx=rootx[seg], depthf=depthf[seg], yaw=yaw[seg], loop=np.array(st.loop),
-                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg], spin_sup=SPIN_SUP[seg])
+                        I=I[seg], aspect=np.array(Wd / max(Hd, 1)), spin=SPIN_MASK[seg], spin_sup=SPIN_SUP[seg],
+                        heel_up=(HEEL_UP if HEEL_UP is not None and len(HEEL_UP) == len(W) else np.zeros((len(W), 2)))[seg])
     meta = {
         "settings": {k: v for k, v in st.__dict__.items()},
         "groove": groove,
+        "kaki_berirama": beat_info,
         "kepala": head_fix,
         "segment": {"start_s": round(c0 / FPS, 2), "end_s": round((c1 + 1) / FPS, 2),
                     "frames": c1 - c0 + 1, "mode": mode, "titik_loop": loop_fit},
