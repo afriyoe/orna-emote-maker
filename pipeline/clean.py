@@ -1640,13 +1640,16 @@ def _band(x: np.ndarray, s_hi: float = 0.8, s_lo: float = 4.0) -> np.ndarray:
 
 
 BEAT_LEGS = float(os.environ.get("ORNA_BEAT_LEGS", "1.0"))      # strength of the on-beat legs where the video hides them
-BEAT_SWAY = float(os.environ.get("ORNA_BEAT_SWAY", "0.07"))     # hip sway to each side, m
-BEAT_DIP = float(os.environ.get("ORNA_BEAT_DIP", "0.045"))      # knee dip on the beat, x leg
+BEAT_SWAY = float(os.environ.get("ORNA_BEAT_SWAY", "0.17"))     # hip sway to each side, m
+BEAT_DIP = float(os.environ.get("ORNA_BEAT_DIP", "0.09"))      # knee dip on the beat, x leg
 BEAT_HEEL = float(os.environ.get("ORNA_BEAT_HEEL", "0.075"))    # heel lift of the free foot, m
-BEAT_TILT = float(os.environ.get("ORNA_BEAT_TILT", "7"))        # pelvis drop towards the free leg, deg
-BEAT_STANCE = float(os.environ.get("ORNA_BEAT_STANCE", "0.3"))  # feet outside the hip joints, x hip width
+BEAT_TILT = float(os.environ.get("ORNA_BEAT_TILT", "9"))        # pelvis drop towards the free leg, deg
+BEAT_STANCE = float(os.environ.get("ORNA_BEAT_STANCE", "1.0"))  # feet outside the hip joints, x hip width
 
 
+BEAT_STEP = float(os.environ.get("ORNA_BEAT_STEP", "0.20"))      # step-touch: the free foot closes in by this much, m
+BEAT_LIFT = float(os.environ.get("ORNA_BEAT_LIFT", "0.16"))      # ...clearing the floor by this much on the way, m
+BEAT_LEAN = float(os.environ.get("ORNA_BEAT_LEAN", "8"))         # upper body leans over the standing leg, deg
 HEEL_UP = None      # deg the heel is peeled off the floor per frame (L, R), read by retarget.py
 
 
@@ -1659,6 +1662,14 @@ def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tu
     Returns (info, sideways hip shift in metres for the root)."""
     n = len(W); zero = np.zeros(n)
     seen = np.clip((I[:, [27, 28], 3].mean(1) - 0.22) / 0.2, 0, 1) * (I[:, [27, 28], 1].min(1) < 1.0)
+    # Feet below the picture: MediaPipe squeezes a whole leg into what is left of the frame and often calls
+    # it visible. Such a leg is too short for its body (real ones measured >= 1.17 torso lengths).
+    P = I[..., :2] * [Wd, Hd]
+    mid = lambda j: (P[:, j] + P[:, j + 1]) / 2  # noqa: E731
+    ratio = float(np.median(np.linalg.norm(mid(23) - mid(27), axis=1) / (np.linalg.norm(mid(11) - mid(23), axis=1) + 1e-6)))
+    invented = ratio < 1.08 and float(np.median(I[:, 27:29, 1])) > 0.94
+    if invented:
+        seen = np.zeros(n)
     # one decision per video part: legs flickering between two sources look worse than either
     w = 1 - np.convolve(np.pad(seen, 30, mode="edge"), np.ones(61) / 61, mode="valid")
     w = np.clip((w - 0.45) / 0.3, 0, 1) * BEAT_LEGS
@@ -1676,6 +1687,7 @@ def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tu
     while bf[-1] < n + per:
         bf = np.r_[bf, bf[-1] + per]
     m = 2 if per / FPS < 0.42 else 1                       # one weight change per 0.42-0.85 s
+    big = float(np.clip(per * m / FPS / 0.72, 0.5, 1.0))   # quick songs get smaller steps (speed limit)
     t = np.arange(n, dtype=float)
     def ease(u): u = np.clip(u, 0, 1); return u * u * (3 - 2 * u)
     def sway(first, sgn):
@@ -1692,11 +1704,13 @@ def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tu
     q = sway(best[1], 1 if best[0] >= 0 else -1)           # +1 = weight towards +x
     ph = np.interp(t, bf, np.arange(len(bf)))
     dip = (0.5 + 0.5 * np.cos(2 * np.pi * ph)) ** 1.5      # deepest on the beat
+    if per / FPS > 0.6:                                    # slow song: a smaller bounce between the beats
+        dip = np.maximum(dip, 0.55 * (0.5 - 0.5 * np.cos(2 * np.pi * ph)) ** 1.5)
     up = np.array([0, 0, 1.0])
     hc = (W[:, 23] + W[:, 24]) / 2
     hv = W[:, 24] - W[:, 23]; hw = np.linalg.norm(hv[:, :2], axis=1)
     sx = np.where(np.abs(hv[:, 0]) > 1e-6, np.sign(hv[:, 0]), 1.0)    # body side that points to +x
-    shift = BEAT_SWAY * q * w * np.clip(np.abs(hv[:, 0]) / np.maximum(hw, 1e-6), 0.3, 1)
+    shift = big * BEAT_SWAY * q * w * np.clip(np.abs(hv[:, 0]) / np.maximum(hw, 1e-6), 0.3, 1)
     feet0 = {an: W[:, an].copy() for an in (27, 28)}
     global HEEL_UP
     HEEL_UP = np.zeros((n, 2))
@@ -1704,6 +1718,13 @@ def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tu
     a = np.radians(BEAT_TILT) * q * w * sx
     for j, s_ in ((23, -1.0), (24, 1.0)):
         W[:, j, 2] += s_ * 0.5 * hw * np.tan(a)
+    # the upper body goes with the weight, hips first (rigid turn about the hips: the arms keep their pose)
+    lag = 3
+    al = np.radians(BEAT_LEAN) * np.r_[np.full(lag, q[0]), q[:-lag]] * w
+    rel = W[:, :23] - hc[:, None]
+    ca, sa = np.cos(al)[:, None], np.sin(al)[:, None]
+    W[:, :23, 0] = hc[:, None, 0] + rel[..., 0] * ca + rel[..., 2] * sa
+    W[:, :23, 2] = hc[:, None, 2] - rel[..., 0] * sa + rel[..., 2] * ca
     f = np.cross(up, hv); f /= np.linalg.norm(f, axis=1, keepdims=True) + 1e-9
     side_ax = hv.copy(); side_ax[:, 2] = 0; side_ax /= np.linalg.norm(side_ax, axis=1, keepdims=True) + 1e-9
     for side, (hp, kn, an, he, to) in LEGS.items():
@@ -1714,9 +1735,13 @@ def beat_legs(W: np.ndarray, I: np.ndarray, Wd: int, Hd: int, video: Path) -> tu
         free = free * free * (3 - 2 * free)
         # keep the depth of the dip the picture's hips asked for (bounce_legs), add the beat's own
         low = np.minimum(feet0[27][:, 2], feet0[28][:, 2]) - hc[:, 2]
-        base = np.maximum(low, -0.975 * leg) + BEAT_DIP * leg * dip
-        ank = hc + side_ax * (sg * (0.5 + BEAT_STANCE) * hw)[:, None] + up * base[:, None]
+        if invented:                                       # no real feet: nothing to keep
+            low = np.full(n, -0.97 * leg)
+        base = np.maximum(low, -0.975 * leg) + big * BEAT_DIP * leg * dip
+        ank = hc + side_ax * (sg * (0.5 + big * BEAT_STANCE) * hw)[:, None] + up * base[:, None]
         ank[:, 0] -= shift                                 # feet stay while the hips travel
+        ank -= side_ax * (sg * big * BEAT_STEP * free)[:, None]   # step-touch: close, tap on the ball, open again
+        ank += up * (big * BEAT_LIFT * 4 * free * (1 - free))[:, None]
         ank += up * (BEAT_HEEL * free)[:, None] + f * (0.35 * BEAT_HEEL * free)[:, None]
         HEEL_UP[:, 0 if side == "L" else 1] = np.degrees(np.arcsin(np.clip(BEAT_HEEL * free / 0.17, 0, 0.7))) * w
         pole = f + side_ax * (sg * (0.25 - 0.45 * free))[:, None]     # free knee turns in
